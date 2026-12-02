@@ -176,6 +176,27 @@ def test_about_panel(win):  # noqa: F811
     assert win.panel is None
 
 
+def test_about_scrolls_its_credits_to_fit_a_short_window(win):  # noqa: F811
+    win.activateWindow()
+    win.resize(1000, 380)
+    QApplication.processEvents()
+    win.show_about()
+    QApplication.processEvents()
+    panel = win.panel
+    bar = panel.scroll.verticalScrollBar()
+    assert panel.height() <= win.centralWidget().height() - 2 * welcome.PANEL_MARGIN
+    assert bar.isVisible() and bar.maximum() > 0 and bar.value() == 0
+    press(Qt.Key_Backtab)  # from OK back to the last credit, which scrolls into view
+    assert focused() is panel.links[-1] and bar.value() == bar.maximum()
+    short = panel.height()
+    win.resize(1000, 700)
+    QApplication.processEvents()
+    assert short < panel.height() == welcome.ABOUT_MAX_HEIGHT  # grows with the window, but no taller than this
+    assert bar.maximum() > 0
+    offset = panel.geometry().center() - win.centralWidget().geometry().center()
+    assert offset.manhattanLength() <= 2
+
+
 def test_about_replaces_start_panel(start, win):  # noqa: F811
     win.show_about()
     assert isinstance(win.panel, AboutPanel)

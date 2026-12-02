@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QStyle,
     QStyledItemDelegate,
     QToolTip,
@@ -36,6 +37,7 @@ from editor import (
     MENU_BACKGROUND,
     MENU_HEADING,
     MENU_HOVER,
+    MENU_SEPARATOR,
     PORT,
     TEXT,
     load_icon,
@@ -63,12 +65,16 @@ COLUMN_GAP = 24
 LEFT_WIDTH = 240
 RIGHT_WIDTH = 320
 ABOUT_WIDTH = 400
+ABOUT_MAX_HEIGHT = ABOUT_WIDTH  # never taller than wide, however tall the window; the credits scroll instead
 LOCKUP_WIDTH = 200
 LOCKUP_GAP = 14  # between the lockup and the version
 BUTTON_HEIGHT = 32
 ROW_PADDING = 12  # left/right inset of button and recent-row contents, like menu items
 ROW_GAP = 2  # between a recent project's name and its folder
 SMALL = 0.9  # size of secondary text (version, folders, credits), relative to the normal font
+SCROLL_BAR_WIDTH = 8
+SCROLL_BAR_GAP = 8  # between scrolling text and its scroll bar, which sits in the panel's right margin
+MIN_SCROLL_HEIGHT = 64  # the About credits never shrink below this, however short the window
 
 STYLE = f"""
 QFrame#panel {{ background: {MENU_BACKGROUND}; border-radius: {PANEL_RADIUS}px; }}
@@ -86,6 +92,14 @@ QPushButton#ok {{
 }}
 QPushButton#ok:hover, QPushButton#ok:focus {{ border-color: {FIELD_BORDER_ACTIVE}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
+QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: {SCROLL_BAR_WIDTH}px; margin: 0; }}
+QScrollBar::handle:vertical {{
+    background: {MENU_SEPARATOR}; border-radius: {SCROLL_BAR_WIDTH // 2}px; min-height: 24px;
+}}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:vertical:pressed {{ background: {FIELD_BORDER_ACTIVE}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; border: none; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 """
 
 
@@ -462,40 +476,78 @@ class StartPanel(Panel):
 
 
 class AboutPanel(Panel):
-    """The logo, version, credits and third-party credits, with an OK button."""
+    """The logo, version, credits and third-party credits, with an OK button.
+
+    The panel is at most ABOUT_MAX_HEIGHT tall, and shorter in a short window; the credits scroll when they don't
+    fit, while the logo, version and OK button stay put. The scroll bar sits in the panel's right margin, so the text
+    keeps its width either way.
+    """
 
     def __init__(self, window) -> None:
         super().__init__(window)
+        width = ABOUT_WIDTH - 2 * PANEL_MARGIN
+        bar_room = SCROLL_BAR_GAP + SCROLL_BAR_WIDTH
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN - bar_room, PANEL_MARGIN)
         layout.setSpacing(0)
         layout.addWidget(lockup_label(window.devicePixelRatioF()))
         layout.addSpacing(LOCKUP_GAP)
         layout.addWidget(muted_label(strings.VERSION_LABEL.format(version=strings.VERSION)))
         layout.addSpacing(16)
-        width = ABOUT_WIDTH - 2 * PANEL_MARGIN
+
+        content = QWidget()
+        column = QVBoxLayout(content)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
         self.links = [muted_label(credits_html(), rich=True)]
         fit_height(self.links[0], width)
-        layout.addWidget(self.links[0])
-        layout.addSpacing(16)
-        heading = QLabel(strings.ABOUT_THIRD_PARTY_HEADING)
-        layout.addWidget(heading)
+        column.addWidget(self.links[0])
+        column.addSpacing(16)
+        column.addWidget(QLabel(strings.ABOUT_THIRD_PARTY_HEADING))
         for text in strings.THIRD_PARTY:
-            layout.addSpacing(6)
+            column.addSpacing(6)
             label = muted_label(third_party_html(text), rich=True)
             fit_height(label, width)
             self.links.append(label)
-            layout.addWidget(label)
+            column.addWidget(label)
+        self.content_height = content.sizeHint().height()
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(content)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFocusPolicy(Qt.NoFocus)  # the links inside are the Tab stops
+        self.scroll.setFixedSize(width + bar_room, self.content_height)
+        layout.addWidget(self.scroll)
+
         layout.addSpacing(24)
         self.ok = PanelButton(strings.ABOUT_OK)
         self.ok.setObjectName("ok")
         self.ok.setFocusPolicy(Qt.TabFocus)
         self.ok.clicked.connect(self.dismiss)
-        layout.addWidget(self.ok, alignment=Qt.AlignRight)
+        ok_row = QHBoxLayout()
+        ok_row.setContentsMargins(0, 0, bar_room, 0)
+        ok_row.addStretch()
+        ok_row.addWidget(self.ok)
+        layout.addLayout(ok_row)
         self.setFixedWidth(ABOUT_WIDTH)
+        self.frame_height = self.sizeHint().height() - self.content_height  # everything but the credits
+
+    def place(self) -> None:
+        """Fit the window, leaving a margin above and below, up to ABOUT_MAX_HEIGHT, then center."""
+        tallest = min(self.window_.centralWidget().height() - 2 * PANEL_MARGIN, ABOUT_MAX_HEIGHT)
+        room = tallest - self.frame_height
+        self.scroll.setFixedHeight(max(MIN_SCROLL_HEIGHT, min(self.content_height, room)))
+        self.setFixedSize(ABOUT_WIDTH, self.frame_height + self.scroll.height())
+        super().place()
 
     def tab_order(self) -> list[QWidget]:
         return [*self.links, self.ok]
+
+    def focusNextPrevChild(self, next: bool) -> bool:
+        result = super().focusNextPrevChild(next)
+        if QApplication.focusWidget() in self.links:
+            self.scroll.ensureWidgetVisible(QApplication.focusWidget(), 0, 0)
+        return result
 
     def open(self) -> None:
         super().open()
