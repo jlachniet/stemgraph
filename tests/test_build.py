@@ -13,9 +13,10 @@ from graph import Graph
 # --- Helpers ---
 
 
-def tone(path, rate=44100, channels=2, frames=4410) -> str:
+def tone(path, rate=44100, channels=2, frames=4410, silent_start=0) -> str:
     rng = np.random.default_rng(len(str(path)))
     data = rng.uniform(-0.5, 0.5, (frames, channels)).astype(np.float32)
+    data[:silent_start] = 0
     soundfile.write(path, data, rate, subtype="FLOAT")
     return str(path)
 
@@ -253,7 +254,8 @@ def offset_copy(path, source, lag, frames=6000, invert=False) -> str:
 def test_build_aligns_audio_to_the_reference(tmp_path, alignment, lag):
     out = tmp_path / "out"
     out.mkdir()
-    stem = tone(tmp_path / "stem.wav")
+    # Silence at the start, and room at the end, so the mix holds an exact copy and the best lag is exactly whole.
+    stem = tone(tmp_path / "stem.wav", silent_start=500)
     g = Graph()
     node = add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, lag)))
     g.set_value(node, "alignment", alignment)
@@ -348,8 +350,31 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignmen
     assert ok and [label for _, label in labels] == [
         "Loading master.wav", "Loading late.wav", "Aligning Instrumental to Master",
         "Subtracting Instrumental from Master", "Writing Vocals.wav"]
-    assert (build.INFO, "Moved Instrumental earlier by 700 samples (15.873 ms).") in lines
+    # The vocals in the master pull the best fit a few thousandths of a sample off 700 in a clip this short, so
+    # a little of the instrumental is left, and its band-limited shift rings a little past the end.
+    moved = [text for kind, text in lines if text.startswith("Moved Instrumental earlier by ")]
+    assert len(moved) == 1 and abs(float(moved[0].split()[4]) - 700) < 0.05
     assert (build.INFO, "Inverted Instrumental to match the polarity of Master.") in lines
+    result = read(out / "Vocals.wav")
+    assert np.allclose(result[:len(vocals)], vocals, atol=0.01) and np.abs(result[len(vocals):]).max() < 0.01
+
+
+@pytest.mark.parametrize("alignment", ["", "cross_correlation"])
+def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, alignment):
+    out = tmp_path / "out"
+    out.mkdir()
+    vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
+    instrumental = noise(tmp_path / "instrumental.wav", 2)
+    inst = soundfile.read(instrumental, dtype="float64")[0]
+    master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
+    late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
+    g = Graph()
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late))
+    g.set_value(node, "alignment", alignment)
+    g.set_value(node, "precision", "whole_sample")
+    add_output(g, "Vocals", node)
+    ok, _, lines = run(make_plan(g), out)
+    assert ok and (build.INFO, "Moved Instrumental earlier by 700 samples (15.873 ms).") in lines
     result = read(out / "Vocals.wav")
     assert np.allclose(result[:len(vocals)], vocals, atol=1e-6) and not result[len(vocals):].any()
 

@@ -31,6 +31,17 @@ COVARIANCE_FRAMES = 5
 GAIN_FRAMES = 3
 SPLIT_BLOCK = 512  # frames per block, which bounds the memory the spectra take
 
+# Sub-sample alignment (see find_offset).
+ALIGN_CELLS = 8      # grid passes go on while more one-sample cells than this could still hold the maximum
+ALIGN_FINEST = 6     # the finest grid pass puts points 2**−6 of a sample apart
+ALIGN_START = 64     # a local search first splits its sample into this many pieces
+ALIGN_ROUNDS = 60    # and halves them at most this often, which is past float64 resolution
+PHAT_TERMS = 26      # Taylor terms of a GCC-PHAT local model; the rest is below (π/2)**26/26! ≈ 3e-22, relative
+SINC_TERMS = 15      # Taylor terms of sinc near 0; the rest is below (π/2)**30/31! ≈ 1e-28
+FAR_BLOCK = 1 << 20  # lags per block when a cross-correlation local model sums its far terms
+# FFT rounding, relative to the size of what's transformed, per log2 of the transform length: a generous bound.
+ROUNDING = 64 * np.finfo(np.float64).eps
+
 WAVE_FORMAT_IEEE_FLOAT = 3
 NO_SIZE = 0xFFFFFFFF  # the largest 32-bit size; RF64 files put it where the real size is too big
 MAX_WAV_DATA = NO_SIZE - 50  # the most audio a plain WAV holds: its RIFF size also counts 50 bytes of header
@@ -318,31 +329,58 @@ def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = N
     return mid, x - mid
 
 
-def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool,
-                cancelled: Callable[[], bool] | None = None) -> tuple[int, int]:
+def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callable[[], bool] | None = None,
+                subsample: bool = True) -> tuple[float, int]:
     """(lag, sign): how many frames later `x` must be moved to line up with `reference`, and the sign of the
-    correlation there. A negative lag means earlier. A sign of −1 means `x` is inverted relative to the reference;
-    0 means they have nothing in common (the lag is then 0).
+    correlation there. With `subsample` the lag can be a fraction of a sample, which `shift` applies; without it,
+    only whole lags are searched (r[D] below), and exact ties go to the smallest |D|, then the positive one. A
+    negative lag means earlier. A sign of −1 means `x` is inverted relative to the reference; 0 means they have
+    nothing in common (the lag is then 0).
 
-    Every lag with any overlap is searched, D = −(len(x) − 1) … len(reference) − 1, and the one with the largest
-    |r[D]| wins. Both channels share the lag, so their correlations are summed. With a = x and b = reference:
+    Both channels share the lag, so their correlations are summed. With a = x and b = reference, at whole lags
 
         r[D] = Σ_c Σ_n b_c[n]·a_c[n − D]    computed as the inverse DFT of G[k] = Σ_c B_c[k]·conj(A_c[k])
 
-    Without `phat` this is plain cross-correlation. Counting audio outside the files as silence, shifting a doesn't
-    change its energy, so the largest |r[D]| is exactly the least-squares fit of b ≈ g·a[n − D] over every lag D
-    and gain g (of either sign). Any DFT length N ≥ len(a) + len(b) − 1 gives the same values, up to rounding,
-    with no wrap-around; the next fast length is used.
+    Between whole lags, r(τ) is the same inverse transform evaluated at τ. The lag is the τ with the largest |r(τ)|
+    among all lags with any overlap, −(len(a) − 1) ≤ τ ≤ len(b) − 1.
+
+    Without `phat` this is plain cross-correlation. Its inverse transform is the inverse DTFT, so between whole lags
+    r is the Whittaker–Shannon interpolation r(τ) = Σ_D r[D]·sinc(τ − D). Any DFT length N ≥ len(a) + len(b) − 1
+    gives the same r[D], up to rounding, with no wrap-around; the next fast length is used. Counting audio outside
+    the files as silence, an ideal band-limited delay doesn't change a signal's energy, so the largest |r(τ)| is
+    exactly the least-squares fit of b ≈ g·a(t − τ) over every lag τ in that range and gain g (of either sign).
+    (Further out, a delayed signal's sinc tails still reach b, but such lags have no overlap and aren't searched.)
 
     With `phat` it is GCC-PHAT, the generalized correlation method with the phase transform weighting of Knapp &
-    Carter (IEEE Trans. ASSP, 1976): G[k] is replaced by G[k]/|G[k]| (0 where G[k] is exactly 0), so every
+    Carter (IEEE Trans. ASSP, 1976): G[k] is replaced by W[k] = G[k]/|G[k]| (0 where G[k] is exactly 0), so every
     frequency counts equally. Unlike plain correlation, the result depends on N. By convention it is
     N = len(a) + len(b) − 1 exactly: the smallest DFT that holds G without loss, where every index is a real lag.
-    Near-silent frequencies get full weight too, which makes PHAT noisy where the inputs barely share any content.
+    Between whole lags, r(τ) = (1/N)·Σ_k W[k]·e^(2πikτ/N), summed over k = −⌈N/2⌉ + 1 … ⌊N/2⌋ with an even N's
+    Nyquist term taken as W[N/2]·cos(πτ), so r stays real. Near-silent frequencies get full weight too, which
+    makes PHAT noisy where the inputs barely share any content.
 
-    Only indices that are real lags are searched. Exact ties go to the smallest |D|, then to the positive one.
-    If G is exactly 0 everywhere (either input silent, or stereo that cancels exactly, like (S, −S) against a
-    mono reference), the result is (0, 0).
+    The maximum between whole lags isn't always next to the best whole lag: an apex half-way between two samples
+    can beat one that falls on a sample while both its neighbouring samples lose. So the search is global, after
+    Breiman & Cutler, "A deterministic algorithm for global optimization" (Math. Programming, 1993), using a bound
+    K ≥ |r″(τ)| for every τ:
+
+    - PHAT: K = (1/N)·Σ_k |W[k]|·ω_k², with ω_k = 2πk/N over the whole spectrum, by the triangle inequality.
+    - Cross-correlation: r″(τ) = −Σ_c ⟨b_c′, a_c′ delayed by τ⟩, so by Cauchy–Schwarz K = Σ_c ‖a_c′‖·‖b_c′‖, the
+      energies of the band-limited signals' derivatives (see _slope_norms).
+
+    Over an interval of length h, |r| is then at most the larger of its ends' |r| plus K·h²/8. First the whole lags
+    are checked this way, and while more than ALIGN_CELLS one-sample cells could hold a larger value, grid passes
+    halve h for every cell at once. Each cell that's left gets a local model of r (see _SincCurve and _PhatCurve)
+    that gives r and r′ anywhere in it, to rounding, and within it Breiman & Cutler's envelope,
+    min over the ends u of |r(u)| + r′(u)·(τ − u) + K(τ − u)²/2, splits the pieces that could still hold more.
+    The best point is then refined by bisecting r′. The result is the global maximum up to rounding: no lag in the
+    range has |r| more than a small multiple of the rounding error above it, for the r[D] (or W) that the FFTs
+    computed.
+
+    A whole lag whose |r| is that close to the maximum is preferred (so audio that lines up exactly gives a whole
+    lag); among the rest, ties go to the smallest |lag|, then to the positive one. If G is exactly 0 everywhere
+    (either input silent, or stereo that cancels exactly, like (S, −S) against a mono reference), the result is
+    (0, 0).
 
     Raises Cancelled if `cancelled` returns True while it runs.
     """
@@ -362,23 +400,346 @@ def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool,
     if cancelled and cancelled():
         raise Cancelled
     r = np.fft.irfft(spectrum, size)
-    # Index D holds lag D ≥ 0 and index size + D lag D < 0; any indices in between come from padding.
-    lags = np.concatenate((np.arange(reference_frames), np.arange(-(frames - 1), 0)))
-    values = np.concatenate((r[:reference_frames], r[size - frames + 1:]))
+    # Index D holds lag D ≥ 0 and index size + D lag D < 0; any indices in between come from padding. In lag order:
+    values = np.concatenate((r[size - frames + 1:], r[:reference_frames]))
+    del r
     magnitudes = np.abs(values)
     peak = magnitudes.max()
-    if peak == 0:
+    if not peak > 0:
         return 0, 0
-    best = min(np.flatnonzero(magnitudes == peak), key=lambda i: (abs(lags[i]), -lags[i]))
-    return int(lags[best]), 1 if values[best] > 0 else -1
+    first = -(frames - 1)
+    if not subsample:
+        lag = min(first + np.flatnonzero(magnitudes == peak), key=lambda d: (abs(d), -d))
+        return float(lag), 1 if values[lag - first] > 0 else -1
+    if phat:
+        curve = _PhatCurve(spectrum, size, first, len(values))
+    else:
+        del spectrum
+        curve = _SincCurve(values, first, x, reference, cancelled)
+    lag, value = _global_maximum(values, first, curve, cancelled)
+    return lag, 1 if value > 0 else -1
 
 
-def shift(x: np.ndarray, lag: int) -> np.ndarray:
-    """`x` moved `lag` frames later (earlier if negative): silence is added at the start, or the frames that would
-    come before the start are dropped. Nothing else changes."""
-    if lag >= 0:
-        return np.concatenate((np.zeros((lag, x.shape[1])), x))
-    return x[-lag:].copy()
+def _global_maximum(values: np.ndarray, first: int, curve, cancelled) -> tuple[float, float]:
+    """(lag, r there) with the largest |r| over lags first … first + len(values) − 1, given r at those whole lags
+    and `curve` for r between them (see find_offset)."""
+    tolerance = 4 * curve.error
+    magnitudes = np.abs(values)
+    best = float(magnitudes.max())
+    found = []  # (lag, r) at the best points of the local searches
+    if len(values) > 1:
+        # Cell D is first + D … first + D + 1; it holds at most its largest |r| at grid points h apart, + K·h²/8.
+        cell_max = np.maximum(magnitudes[:-1], magnitudes[1:])
+        best_cell = int(np.argmax(cell_max))
+        level = 0
+        while True:
+            bound = cell_max + curve.curvature / (8 * 4.0 ** level)
+            if np.count_nonzero(bound > best + tolerance) <= ALIGN_CELLS or level == ALIGN_FINEST:
+                break
+            level += 1
+            for numerator in range(1, 1 << level, 2):  # the new points, at odd multiples of 2**−level
+                if cancelled and cancelled():
+                    raise Cancelled
+                grid = np.abs(curve.grid(numerator, 1 << level))
+                np.maximum(cell_max, grid, out=cell_max)
+                if grid.max() > best:  # only prunes: the answer comes from a local search
+                    best, best_cell = float(grid.max()), int(np.argmax(grid))
+        # Local models are centred on whole lags and reach half a sample either side, so cell D needs the models at
+        # both its ends. The cell with the best grid point is always searched, so a local search finds it again.
+        centres = {}
+        for cell in {*np.flatnonzero(bound > best + tolerance).tolist(), best_cell}:
+            for centre in (cell, cell + 1):
+                centres[centre] = max(centres.get(centre, -math.inf), bound[cell])
+        forced = {best_cell, best_cell + 1}
+        for centre in sorted(centres, key=lambda c: -centres[c]):
+            if centres[centre] <= best + tolerance and centre not in forced:
+                continue
+            if cancelled and cancelled():
+                raise Cancelled
+            model = curve.model(first + centre)
+            low, high = max(-0.5, -centre), min(0.5, len(values) - 1 - centre)
+            fraction, value = _local_maximum(model, low, high, curve.curvature, best, tolerance)
+            found.append((first + centre + fraction, value))
+            best = max(best, abs(value))
+    # Prefer a whole lag that's as good to within rounding, then the smallest |lag|, then the positive one.
+    candidates = [(first + int(i), float(values[i])) for i in np.flatnonzero(magnitudes >= best - tolerance)]
+    candidates += [(lag, value) for lag, value in found if abs(value) >= best - tolerance]
+    lag, value = min(candidates, key=lambda c: (c[0] != round(c[0]), abs(c[0]), -c[0]))
+    return float(lag), value
+
+
+def _local_maximum(model, low: float, high: float, curvature: float, best: float,
+                   tolerance: float) -> tuple[float, float]:
+    """(φ, r there) with the largest |r| for low ≤ φ ≤ high, where model(φ) gives r and r′ and |r″| ≤ curvature.
+
+    Branch and bound with Breiman & Cutler's envelope: a piece [u, v] is split while the most |r| could reach in it,
+    max over t of min over the ends e of ±(r(e) + r′(e)·(t − e)) + curvature·(t − e)²/2, is more than `tolerance`
+    above the best |r| found anywhere so far (`best`, which includes other cells).
+    """
+    if high <= low:
+        r, _ = model(np.array([low]))
+        return low, float(r[0])
+    u = np.linspace(low, high, ALIGN_START + 1)
+    r, slope = model(u)
+    i = int(np.argmax(np.abs(r)))
+    best_fraction, best_value = float(u[i]), float(r[i])
+    best = max(best, abs(best_value))
+    v, rv, slope_v = u[1:], r[1:], slope[1:]
+    u, ru, slope_u = u[:-1], r[:-1], slope[:-1]
+    width = (high - low) / ALIGN_START
+    for _ in range(ALIGN_ROUNDS):
+        keep = _envelope(u, v, ru, rv, slope_u, slope_v, curvature) > best + tolerance
+        if not keep.any():
+            break
+        u, v, ru, rv, slope_u, slope_v = u[keep], v[keep], ru[keep], rv[keep], slope_u[keep], slope_v[keep]
+        middle = (u + v) / 2
+        rm, slope_m = model(middle)
+        i = int(np.argmax(np.abs(rm)))
+        if abs(rm[i]) > abs(best_value):
+            best_fraction, best_value = float(middle[i]), float(rm[i])
+            best = max(best, abs(best_value))
+        u, v = np.concatenate((u, middle)), np.concatenate((middle, v))
+        ru, rv = np.concatenate((ru, rm)), np.concatenate((rm, rv))
+        slope_u, slope_v = np.concatenate((slope_u, slope_m)), np.concatenate((slope_m, slope_v))
+        width /= 2
+    # The bound pins down the value; the place is where r′ crosses zero, found by bisection. The bracket widens
+    # until ±r′ goes from rising to falling across it (or it reaches the ends, where the maximum is then an end).
+    sign = 1.0 if best_value > 0 else -1.0
+    step = 2 * width
+    while True:
+        left, right = max(low, best_fraction - step), min(high, best_fraction + step)
+        _, slopes = model(np.array([left, right]))
+        bracketed = sign * slopes[0] > 0 > sign * slopes[1]
+        if bracketed or (left == low and right == high):
+            break
+        step *= 2
+    if bracketed:
+        for _ in range(ALIGN_ROUNDS):
+            middle = (left + right) / 2
+            if middle in (left, right):
+                break
+            _, slope = model(np.array([middle]))
+            if sign * slope[0] > 0:
+                left = middle
+            else:
+                right = middle
+        fraction = (left + right) / 2
+        r, _ = model(np.array([fraction]))
+        if abs(r[0]) >= abs(best_value) - tolerance:
+            best_fraction, best_value = fraction, float(r[0])
+    return best_fraction, best_value
+
+
+def _envelope(u, v, ru, rv, slope_u, slope_v, curvature) -> np.ndarray:
+    """The most |r| can reach on each piece [u, v], by Breiman & Cutler's envelope (see _local_maximum)."""
+    most = np.maximum(np.abs(ru), np.abs(rv))
+    for sign in (1.0, -1.0):
+        fu, fv, du, dv = sign * ru, sign * rv, sign * slope_u, sign * slope_v
+        # The two parabolas differ by a straight line in t, which crosses zero at t = u + s.
+        h = v - u
+        rise = du - dv + curvature * h
+        with np.errstate(divide="ignore", invalid="ignore"):
+            s = (fv - fu - dv * h + curvature * h * h / 2) / rise
+        inside = (rise != 0) & (s > 0) & (s < h)
+        crossing = fu + du * s + curvature * s * s / 2
+        most = np.where(inside, np.maximum(most, crossing), most)
+    return most
+
+
+class _SincCurve:
+    """Plain cross-correlation between whole lags: r(τ) = Σ_D r[D]·sinc(τ − D)."""
+
+    def __init__(self, values: np.ndarray, first: int, x: np.ndarray, reference: np.ndarray, cancelled):
+        self.values, self.first, self.cancelled = values, first, cancelled
+        count = len(values)
+        self.size = _fast_length(2 * count - 1)  # circular convolutions of this length don't wrap for any lag
+        self.spectrum = None
+        energies = float(np.sum(x * x)) * float(np.sum(reference * reference))
+        scale = max(math.sqrt(float(values @ values)), math.sqrt(energies))
+        self.error = ROUNDING * math.log2(self.size) * scale
+        self.curvature = float(_slope_norms(x, cancelled) @ _slope_norms(reference, cancelled))
+
+    def grid(self, numerator: int, denominator: int) -> np.ndarray:
+        """r(D + φ) for every cell D, with φ = numerator/denominator in (0, 1), as one circular convolution of r
+        with sinc(j + φ), j = −(count − 1) … count − 1."""
+        count = len(self.values)
+        if self.spectrum is None:
+            self.spectrum = np.fft.rfft(self.values, self.size)
+        j = np.arange(-(count - 1), count)
+        _, sin = _cos_sin_pi(j * denominator + numerator, denominator)  # sin(π(j + φ)), reduced exactly
+        kernel = np.zeros(self.size)
+        kernel[j % self.size] = sin / (np.pi * (j + numerator / denominator))
+        return np.fft.irfft(self.spectrum * np.fft.rfft(kernel), self.size)[:count - 1]
+
+    def model(self, centre: int):
+        """r(centre + φ) and r′ for |φ| ≤ ½. Lags within NEAR of the centre are summed directly; for the rest, as in
+        `resample`, sinc(j + φ) = (−1)^j·sin(πφ)/(π(j + φ)) and 1/(j + φ) = Σ_s (−φ)^s / j^(s+1), so they reduce to
+        TERMS sums worked out once, F_s = Σ r[m]·(−1)^j / j^(s+1) over j = centre − m with |j| ≥ NEAR. With
+        |φ| ≤ ½ the series is cut off below (1/64)^TERMS relative."""
+        values, count = self.values, len(self.values)
+        offset = centre - self.first  # the centre's index in values
+        near = np.arange(-NEAR + 1, NEAR)  # j = centre − m
+        index = offset - near
+        near_values = np.where((index >= 0) & (index < count), values[np.clip(index, 0, count - 1)], 0.0)
+        far = np.zeros(TERMS)
+        for start in range(0, count, FAR_BLOCK):
+            if self.cancelled and self.cancelled():
+                raise Cancelled
+            j = offset - np.arange(start, min(start + FAR_BLOCK, count))
+            inverse = np.zeros(len(j))
+            keep = np.abs(j) >= NEAR
+            inverse[keep] = 1 / j[keep]
+            term = np.where(j % 2, -1.0, 1.0) * values[start:start + len(j)] * inverse
+            for s in range(TERMS):
+                far[s] += term.sum()
+                term *= inverse
+        near_sign = np.where(near % 2, -1.0, 1.0)
+        zero = NEAR - 1  # the column of j = 0
+        powers = np.arange(TERMS)
+
+        def evaluate(phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            phi = np.asarray(phi, dtype=np.float64)
+            cos, sin = np.cos(np.pi * phi), np.sin(np.pi * phi)
+            t = near[None, :] + phi[:, None]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                kernel = near_sign * sin[:, None] / (np.pi * t)
+                slope = (near_sign * cos[:, None] - kernel) / t  # sinc′(t) = (cos πt − sinc t)/t
+            kernel[:, zero], slope[:, zero] = _sinc_series(phi)
+            r, dr = kernel @ near_values, slope @ near_values
+            # Far: sin(πφ)/π · P(φ), P(φ) = Σ_s (−φ)^s·F_s
+            minus = -phi[:, None]
+            poly = (minus ** powers) @ far
+            dpoly = -((powers[1:] * minus ** (powers[1:] - 1)) @ far[1:])
+            return r + sin / np.pi * poly, dr + cos * poly + sin / np.pi * dpoly
+
+        return evaluate
+
+
+class _PhatCurve:
+    """GCC-PHAT between whole lags: r(τ) = (1/N)·Σ_k c_k·Re(W[k]·e^(iω_kτ)) over the stored half spectrum, with
+    c_k = 2 except 1 for DC and an even N's Nyquist bin."""
+
+    def __init__(self, spectrum: np.ndarray, size: int, first: int, count: int):
+        self.spectrum, self.size, self.first, self.count = spectrum, size, first, count
+        k = np.arange(len(spectrum))
+        self.weight = np.full(len(spectrum), 2.0)
+        self.weight[0] = 1
+        if size % 2 == 0:
+            self.weight[-1] = 1
+        self.omega = 2 * np.pi * k / size
+        self.curvature = float(np.sum(self.weight * np.abs(spectrum) * self.omega ** 2)) / size * (1 + 1e-9)
+        self.error = ROUNDING * math.log2(max(size, 2))  # |W| ≤ 1, so r and its rounding are at most of order 1
+
+    def grid(self, numerator: int, denominator: int) -> np.ndarray:
+        """r(D + φ) for every cell D, with φ = numerator/denominator in (0, 1): W·e^(iω_kφ) transformed back."""
+        k = np.arange(len(self.spectrum))
+        cos, sin = _cos_sin_pi(2 * k * numerator, self.size * denominator)  # ω_k·φ = π·2kφ/N, reduced exactly
+        r = np.fft.irfft(self.spectrum * (cos + 1j * sin), self.size)
+        return r[np.arange(self.first, self.first + self.count - 1) % self.size]
+
+    def model(self, centre: int):
+        """r(centre + φ) and r′ for |φ| ≤ ½, as the Taylor polynomial Σ_s μ_s·φ^s with
+        μ_s = (1/N)·Σ_k c_k·Re(W[k]·e^(iω_k·centre)·(iω_k)^s)/s!. As |ω_k·φ| ≤ π/2, the terms left out add up to
+        below (π/2)^PHAT_TERMS/PHAT_TERMS! relative."""
+        k = np.arange(len(self.spectrum))
+        cos, sin = _cos_sin_pi(2 * ((k * centre) % self.size), self.size)  # ω_k·centre, reduced exactly
+        z = self.weight * self.spectrum * (cos + 1j * sin) / self.size
+        # Re(z·(iω)^s) is (−1)^q·ω^2q·Re z for s = 2q and −(−1)^q·ω^(2q+1)·Im z for s = 2q + 1.
+        even, odd = z.real.copy(), z.imag * self.omega
+        del z
+        square = self.omega ** 2
+        coefficients = np.empty(PHAT_TERMS)
+        for s in range(0, PHAT_TERMS, 2):
+            sign = -1.0 if s % 4 else 1.0
+            coefficients[s] = sign * even.sum() / math.factorial(s)
+            if s + 1 < PHAT_TERMS:
+                coefficients[s + 1] = -sign * odd.sum() / math.factorial(s + 1)
+            even *= square
+            odd *= square
+        derivative = coefficients[1:] * np.arange(1, PHAT_TERMS)
+
+        def evaluate(phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            phi = np.asarray(phi, dtype=np.float64)
+            return (np.polynomial.polynomial.polyval(phi, coefficients),
+                    np.polynomial.polynomial.polyval(phi, derivative))
+
+        return evaluate
+
+
+def _sinc_series(phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """sinc(φ) and sinc′(φ) for |φ| ≤ ½, from their Taylor series, which (unlike sin(πφ)/(πφ)) don't cancel as
+    φ → 0: sinc(φ) = Σ_n (−u)^n/(2n + 1)! and sinc′(φ) = π²φ·Σ_{n≥1} (−1)^n·2n·u^(n−1)/(2n + 1)!, u = (πφ)²."""
+    u = (np.pi * phi) ** 2
+    value, slope = np.zeros_like(phi), np.zeros_like(phi)
+    for n in reversed(range(SINC_TERMS)):
+        value = value * u + (-1) ** n / math.factorial(2 * n + 1)
+        if n > 0:
+            slope = slope * u + (-1) ** n * 2 * n / math.factorial(2 * n + 1)
+    return value, np.pi ** 2 * phi * slope
+
+
+def _slope_norms(a: np.ndarray, cancelled) -> np.ndarray:
+    """‖a_c′‖ for each channel: the energy of the band-limited signal's derivative, (1/2π)·∫|A(ω)|²·ω² dω over
+    [−π, π], rounded up.
+
+    That's Σ_m R[m]·c[m] over the autocorrelation R (from an FFT long enough not to wrap), where c[0] = π²/3 and
+    c[m] = 2(−1)^m/m² are the Fourier coefficients of ω². R is symmetric, so the sum is R[0]·π²/3 + 2·Σ_{m>0}.
+    Rounding in R is at most of order R[0] times the FFT's relative error, and Σ|c[m]| = π², hence the margin.
+    """
+    frames = len(a)
+    size = _fast_length(2 * frames - 1)
+    m = np.arange(1, frames)
+    c = np.where(m % 2, -2.0, 2.0) / m.astype(np.float64) ** 2
+    norms = np.empty(a.shape[1])
+    for channel in range(a.shape[1]):
+        if cancelled and cancelled():
+            raise Cancelled
+        spectrum = np.fft.rfft(a[:, channel], size)
+        autocorrelation = np.fft.irfft(spectrum.real ** 2 + spectrum.imag ** 2, size)[:frames]
+        energy = float(a[:, channel] @ a[:, channel])
+        slope_energy = autocorrelation[0] * np.pi ** 2 / 3 + 2 * float(autocorrelation[1:] @ c)
+        margin = ROUNDING * math.log2(max(size, 2)) * np.pi ** 2 * energy
+        norms[channel] = math.sqrt(max(slope_energy, 0.0) + margin)
+    return norms
+
+
+def shift(x: np.ndarray, lag: float, cancelled: Callable[[], bool] | None = None) -> np.ndarray:
+    """`x` moved `lag` frames later (earlier if negative).
+
+    A whole lag adds silence at the start, or drops the frames that would come before it; nothing else changes.
+    Otherwise it's an ideal band-limited delay, the Whittaker–Shannon sum over every sample with no windowing,
+    counting samples outside the file as silence, like `resample`:
+
+        y[n] = Σ_k x[k]·sinc(n − lag − k)    for n = 0 … ⌈len(x) + lag⌉ − 1
+
+    The delay is the same for every n, so this is one linear convolution, done by FFT, with sinc(i − φ) =
+    −(−1)^i·sin(πφ)/(π(i − φ)), where lag = L + φ with L whole and |φ| ≤ ½. What the sinc spreads before n = 0
+    or past the end is dropped, as a whole-sample shift drops what falls before the start.
+
+    Raises Cancelled if `cancelled` returns True while it runs.
+    """
+    whole = round(float(lag))
+    if lag == whole:
+        if whole >= 0:
+            return np.concatenate((np.zeros((whole, x.shape[1])), x))
+        return x[-whole:].copy()
+    phi = lag - whole  # exact
+    frames, channels = x.shape
+    length = math.ceil(frames + lag)
+    if length <= 0:
+        return np.zeros((0, channels))
+    # y[n] = Σ_k x[k]·kernel[i] with i = n − L − k, which runs from −L − (frames − 1) to length − 1 − L.
+    i = np.arange(-whole - (frames - 1), length - whole)
+    kernel = -np.where(i % 2, -1.0, 1.0) * math.sin(math.pi * phi) / (np.pi * (i - phi))
+    size = _fast_length(frames + len(i) - 1)
+    kernel_spectrum = np.fft.rfft(kernel, size)
+    y = np.empty((length, channels))
+    for channel in range(channels):  # one channel at a time, which bounds the memory the spectra take
+        if cancelled and cancelled():
+            raise Cancelled
+        product = np.fft.irfft(np.fft.rfft(x[:, channel], size) * kernel_spectrum, size)
+        y[:, channel] = product[frames - 1:frames - 1 + length]  # entry n + frames − 1 holds y[n]
+    return y
 
 
 def peak_dbfs(samples: np.ndarray) -> float:

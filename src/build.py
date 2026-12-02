@@ -15,7 +15,7 @@ from pathlib import Path
 
 import audio
 import strings
-from graph import CROSS_CORRELATION, KEEP, LEFT, MID_SIDE, RIGHT, Graph, Node
+from graph import CROSS_CORRELATION, KEEP, LEFT, MID_SIDE, RIGHT, WHOLE_SAMPLE, Graph, Node
 
 MIX_NAMED_SOURCES = 3  # a Mix of more sources than this is named after the first two: "Drums + Bass + 4 more"
 EXPORT_EXTENSION = ".wav"
@@ -276,10 +276,12 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         sources = [describe(c.src, c.src_output) for c in graph.sources(node_id)]
         return _derived_name(node, output, sources)
 
-    def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
+    def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
                   match: bool) -> None:
+        phat = node.choice("alignment") != CROSS_CORRELATION
+        subsample = node.choice("precision") != WHOLE_SAMPLE
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
-                          _align(source, reference, key, name, reference_name, phat, match),
+                          _align(source, reference, key, name, reference_name, phat, subsample, match),
                           uses=(source, reference)))
 
     def require(node_id: int, output: int) -> tuple:
@@ -325,9 +327,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 done.add(key)
                 name = describe(*feeds[(node_id, 0)])
                 reference_name = describe(*feeds[(node_id, 1)])
-                phat = node.choice("alignment") != CROSS_CORRELATION
-                match = node.choice("polarity") != KEEP
-                add_align(source, reference, key, name, reference_name, phat, match)
+                add_align(source, reference, key, name, reference_name, node, match=node.choice("polarity") != KEEP)
             return key
         if node.type_key == "subtract":
             key = ("node", node_id, 0)
@@ -340,8 +340,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 if node.is_on("align"):
                     # Subtracting an inverted copy would add it, so polarity is always matched.
                     aligned = ("aligned", node_id)
-                    add_align(minus, source, aligned, minus_name, name, node.choice("alignment") != CROSS_CORRELATION,
-                              match=True)
+                    add_align(minus, source, aligned, minus_name, name, node, match=True)
                     minus = aligned
                 steps.append(Step(strings.STEP_SUBTRACT.format(source=name, minus=minus_name),
                                   _subtract(source, minus, key, name, minus_name), uses=(source, minus)))
@@ -443,11 +442,12 @@ def _subtract(source: tuple, minus: tuple, key: tuple, name: str, minus_name: st
     return action
 
 
-def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool, match: bool):
+def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
+           subsample: bool, match: bool):
     def action(ctx: Context) -> list:
         try:
-            lag, sign = audio.find_offset(ctx.store[source], ctx.store[reference], phat, ctx.cancelled)
-            y = audio.shift(ctx.store[source], lag)
+            lag, sign = audio.find_offset(ctx.store[source], ctx.store[reference], phat, ctx.cancelled, subsample)
+            y = audio.shift(ctx.store[source], lag, ctx.cancelled)
             if match and sign < 0:
                 y *= -1
         except MemoryError:
@@ -459,7 +459,12 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
             lines = [(INFO, strings.LOG_ALIGN_ALREADY.format(source=name, reference=reference_name))]
         else:
             count = abs(lag)
-            samples = strings.LOG_ALIGN_ONE_SAMPLE if count == 1 else strings.LOG_ALIGN_SAMPLES.format(count=count)
+            if count == 1:
+                samples = strings.LOG_ALIGN_ONE_SAMPLE
+            elif count == int(count):
+                samples = strings.LOG_ALIGN_SAMPLES.format(count=int(count))
+            else:
+                samples = strings.LOG_ALIGN_SAMPLES.format(count=f"{count:.3f}")
             moved = strings.LOG_ALIGN_LATER if lag > 0 else strings.LOG_ALIGN_EARLIER
             lines = [(INFO, moved.format(source=name, samples=samples, ms=count * 1000 / audio.RATE))]
         if sign < 0:

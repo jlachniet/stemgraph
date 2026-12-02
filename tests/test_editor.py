@@ -179,7 +179,7 @@ def test_invert_channels_is_a_dropdown_defaulting_to_both(view):
     assert graph.nodes[invert.id].values["channels"] == "right"
 
 
-def test_unchecking_align_first_hides_the_algorithm_and_moves_the_ports_up(view):
+def test_unchecking_align_first_hides_the_algorithm_and_precision_and_moves_the_ports_up(view):
     graph = Graph()
     song = graph.add_node("input", 0, 0)
     subtract = graph.add_node("subtract", 240, 0)
@@ -187,21 +187,21 @@ def test_unchecking_align_first_hides_the_algorithm_and_moves_the_ports_up(view)
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[subtract.id]
-    check, algorithm = item.fields
+    check, algorithm, precision = item.fields
     assert isinstance(check.widget(), CheckField) and check.widget().isChecked()
     height, port_y = item.rect.height(), item.inputs[0].y()
     wire = scene.wire_items[Connection(song.id, 0, subtract.id, 0)]
 
     click(view, check.mapToScene(check.widget().rect().center()))  # on the label, not just the box
     assert graph.nodes[subtract.id].values["align"] == "off" and not check.widget().isChecked()
-    assert item.fields == [check] and not algorithm.isVisible()
-    assert item.rect.height() == height - GRID and item.inputs[0].y() == port_y - GRID
+    assert item.fields == [check] and not algorithm.isVisible() and not precision.isVisible()
+    assert item.rect.height() == height - 2 * GRID and item.inputs[0].y() == port_y - 2 * GRID
     assert wire.path().pointAtPercent(1) == wire.mapFromScene(item.inputs[0].scenePos())
-    assert scene.fields_in_order()[-1] is check  # Tab skips the hidden field
+    assert scene.fields_in_order()[-1] is check  # Tab skips the hidden fields
 
     scene.undo()  # rebuilds the node as it was
     item = scene.node_items[subtract.id]
-    assert len(item.fields) == 2 and item.rect.height() == height and item.fields[0].widget().isChecked()
+    assert len(item.fields) == 3 and item.rect.height() == height and item.fields[0].widget().isChecked()
 
 
 @pytest.mark.parametrize("key", NODE_TYPES)

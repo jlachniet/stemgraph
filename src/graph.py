@@ -31,6 +31,8 @@ LEFT = "left"
 RIGHT = "right"
 GCC_PHAT = "gcc_phat"
 CROSS_CORRELATION = "cross_correlation"
+SUBSAMPLE = ""
+WHOLE_SAMPLE = "whole_sample"
 MATCH = ""
 KEEP = "keep"
 CHOICES = {
@@ -49,6 +51,10 @@ CHOICES = {
         (GCC_PHAT, strings.ALIGNMENT_GCC_PHAT, strings.ALIGNMENT_GCC_PHAT_TIP),
         (CROSS_CORRELATION, strings.ALIGNMENT_CROSS_CORRELATION, strings.ALIGNMENT_CROSS_CORRELATION_TIP),
     ),
+    "precision": (
+        (SUBSAMPLE, strings.PRECISION_SUBSAMPLE, strings.PRECISION_SUBSAMPLE_TIP),
+        (WHOLE_SAMPLE, strings.PRECISION_WHOLE_SAMPLE, strings.PRECISION_WHOLE_SAMPLE_TIP),
+    ),
     "polarity": (
         (MATCH, strings.POLARITY_MATCH, strings.POLARITY_MATCH_TIP),
         (KEEP, strings.POLARITY_KEEP, strings.POLARITY_KEEP_TIP),
@@ -59,13 +65,13 @@ AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": GCC_PHAT}
 # Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
 # stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
-TOGGLES = {"align": ("alignment",)}
+TOGGLES = {"align": ("alignment", "precision")}
 
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
     "align": NodeType(
         strings.NODE_ALIGN, (strings.PORT_AUDIO, strings.PORT_REFERENCE), (strings.PORT_AUDIO,),
-        fields=("alignment", "polarity"),
+        fields=("alignment", "precision", "polarity"),
     ),
     "split_mid_side": NodeType(
         strings.NODE_SPLIT_CENTER_SIDE, (strings.PORT_AUDIO,), (strings.PORT_CENTER, strings.PORT_SIDE),
@@ -75,7 +81,7 @@ NODE_TYPES = {
     "mix": NodeType(strings.NODE_MIX, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), growing=True),
     "subtract": NodeType(
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO,),
-        fields=("align", "alignment"),
+        fields=("align", "alignment", "precision"),
     ),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
 }

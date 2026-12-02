@@ -135,7 +135,12 @@ def test_align_has_audio_and_reference_inputs_and_two_choices():
     align = graph.add_node("align", 0, 0)
     assert align.type.inputs == ("audio", "reference") and align.type.outputs == ("audio",)
     assert align.choice("alignment") == "gcc_phat"  # Auto
+    assert align.choice("precision") == ""  # Sub-sample
     assert align.choice("polarity") == ""  # Match: a plain choice, not Auto
+    graph.set_value(align.id, "precision", "whole_sample")
+    assert align.choice("precision") == "whole_sample"
+    with pytest.raises(ValueError):
+        graph.set_value(align.id, "precision", "half_sample")
     graph.set_value(align.id, "alignment", "cross_correlation")
     assert align.choice("alignment") == "cross_correlation"
     graph.set_value(align.id, "polarity", "keep")
@@ -149,8 +154,9 @@ def test_subtract_aligns_first_unless_unchecked_which_hides_the_algorithm():
     graph = Graph()
     subtract = graph.add_node("subtract", 0, 0)
     assert subtract.type.inputs == ("audio", "minus") and subtract.type.outputs == ("audio",)
-    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment")
+    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment", "precision")
     assert subtract.choice("alignment") == "gcc_phat"  # the same choices as an Align
+    assert subtract.choice("precision") == ""
     graph.set_value(subtract.id, "align", "off")
     assert not subtract.is_on("align") and subtract.shown_fields() == ("align",)
     graph.set_value(subtract.id, "align", "")

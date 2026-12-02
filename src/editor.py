@@ -449,6 +449,7 @@ FIELD_CAPTIONS = {
     "algorithm": strings.ALGORITHM_CAPTION,
     "channels": strings.CHANNELS_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,
+    "precision": strings.PRECISION_CAPTION,
     "polarity": strings.POLARITY_CAPTION,
 }
 TOGGLE_LABELS = {"align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP)}  # checkbox fields: label, hover text

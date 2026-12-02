@@ -42,6 +42,11 @@ ALIGNMENT_GCC_PHAT = "GCC-PHAT"
 ALIGNMENT_CROSS_CORRELATION = "Correlation"  # "Cross-correlation" is too wide for the node
 ALIGNMENT_GCC_PHAT_TIP = "Handles mixing differences better"
 ALIGNMENT_CROSS_CORRELATION_TIP = "Simpler"
+PRECISION_CAPTION = "Precision:"
+PRECISION_SUBSAMPLE = "Sub-sample"
+PRECISION_WHOLE_SAMPLE = "Whole sample"
+PRECISION_SUBSAMPLE_TIP = "Finds the best lag to a fraction of a sample"
+PRECISION_WHOLE_SAMPLE_TIP = "Finds the best whole-sample lag"
 POLARITY_CAPTION = "Polarity:"
 POLARITY_MATCH = "Match"
 POLARITY_KEEP = "Keep"
@@ -131,6 +136,9 @@ THIRD_PARTY_SOFTWARE = [
     "{radix_icons}Radix Icons{end} and {radix_colors}Radix Colors{end}, MIT license",
 ]
 THIRD_PARTY_PAPERS = [
+    'Deterministic global optimization from L. Breiman and A. Cutler, "{breiman_cutler}A deterministic algorithm for '
+    'global optimization{end}," Mathematical Programming, vol. 58, no. 1-3, pp. 179-199, Jan. 1993, '
+    "doi: 10.1007/BF01581266.",
     'Generalized correlation with the phase transform (PHAT) from C. Knapp and G. Carter, "{knapp_carter}The '
     'generalized correlation method for estimation of time delay{end}," IEEE Transactions on Acoustics, Speech, '
     "and Signal Processing, vol. 24, no. 4, pp. 320-327, Aug. 1976, doi: 10.1109/TASSP.1976.1162830.",
