@@ -451,8 +451,7 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
         x, b = ctx.store[source], ctx.store[reference]
         try:
             if correct_drift:
-                speed, lag, sign = drift.find_speed_and_offset(x, b, phat, ctx.cancelled)
-                y = drift.warp(x, speed, lag, ctx.cancelled)
+                y, speed, lag, sign = drift.align(x, b, phat, ctx.cancelled)
             else:
                 speed = 1.0
                 lag, sign = audio.find_offset(x, b, phat, ctx.cancelled, subsample)

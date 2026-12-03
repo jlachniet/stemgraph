@@ -4,8 +4,11 @@ Audio is handled as float64 arrays of shape (frames, 2) at RATE. It is rounded t
 """
 
 import math
+import os
 import struct
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import numpy as np
@@ -55,6 +58,48 @@ class Cancelled(Exception):
     """Raised by long operations when their `cancelled` callback returns True."""
 
 
+# --- Threads ---
+
+# Half the logical CPUs: the work is memory-bound, and two threads sharing a core's cache (SMT) were slower than one.
+WORKERS = max(1, (os.cpu_count() or 1) // 2)
+PIECES_PER_WORKER = 4  # pieces a long loop is split into per worker, so that uneven pieces still keep every one busy
+_pool: ThreadPoolExecutor | None = None
+_pool_lock = threading.Lock()
+
+
+def _parallel(function: Callable, items: Iterable) -> list:
+    """[function(item) for item in items], run on worker threads. numpy lets go of the GIL in the work that
+    matters here (FFTs, einsum, gathers, element-wise maths), so this uses every core.
+
+    Each item is worked out exactly as it would be on its own, so results never depend on the number of threads:
+    callers split work only where the pieces are independent and combine them in a fixed order. Not to be nested.
+    If an item raises, the rest are waited for (or dropped, if not started) and the first error is raised.
+    """
+    items = list(items)
+    if WORKERS == 1 or len(items) <= 1:
+        return [function(item) for item in items]
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="stemgraph")
+    futures = [_pool.submit(function, item) for item in items]
+    try:
+        return [future.result() for future in futures]
+    except BaseException:
+        for future in futures:
+            future.cancel()
+        wait(futures)
+        raise
+
+
+def _ranges(count: int, unit: int) -> list[tuple[int, int]]:
+    """0 … count split into (start, stop) pieces for _parallel, every start a multiple of `unit`, so that work done
+    in blocks of `unit` from 0 keeps the same blocks."""
+    blocks = -(-count // unit)
+    per_piece = max(1, -(-blocks // (WORKERS * PIECES_PER_WORKER)))
+    return [(start, min(start + per_piece * unit, count)) for start in range(0, count, per_piece * unit)]
+
+
 # --- Reading ---
 
 def info(path: str) -> tuple[int, int]:
@@ -96,9 +141,13 @@ def read(path: str) -> tuple[np.ndarray, int, int]:
 def _cos_sin_pi(numerator: np.ndarray, denominator: int) -> tuple[np.ndarray, np.ndarray]:
     """cos and sin of π·numerator/denominator for integer numerators, reduced exactly before the float maths.
 
-    Multiples of a quarter turn come out exact (0 and ±1).
+    Multiples of a quarter turn come out exact (0 and ±1). When there are fewer distinct angles than numerators, each
+    is worked out once, the same way, and looked up.
     """
     turns = np.mod(numerator, 2 * denominator)  # angle = π·turns/denominator, in [0, 2π)
+    if np.size(turns) > 2 * denominator:
+        cos, sin = _cos_sin_pi(np.arange(2 * denominator, dtype=np.int64), denominator)
+        return cos[turns], sin[turns]
     angle = np.pi * turns / denominator
     cos, sin = np.cos(angle), np.sin(angle)
     quarter = (2 * turns) % denominator == 0
@@ -175,31 +224,51 @@ def resample(x: np.ndarray, rate_in: int, rate_out: int, cancelled: Callable[[],
     windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * NEAR - 1, axis=1)[:, :, ::-1]
     js = np.arange(-NEAR + 1, NEAR)
     total = np.empty((2 * channels, m))
-    for start in range(0, m, NEAR_BLOCK):
-        if cancelled and cancelled():
-            raise Cancelled
-        block = slice(start, start + NEAR_BLOCK)
-        offsets = js + phi[block, None]
-        offsets[offsets == 0] = np.inf  # t = k exactly: that term is added at the end
-        total[:, block] = np.einsum("cbj,bj->cb", windows[:, q[block] + 1], 1 / offsets)
 
-    # Far: |j| ≥ NEAR, as circular convolutions long enough (≥ 2·frames − 1) that nothing wraps around.
-    if frames > NEAR:
-        size = _fast_length(2 * frames - 1)
-        spectrum = np.fft.rfft(b, size)
-        offsets = np.arange(NEAR, frames, dtype=np.float64)
-        horner = np.zeros((2 * channels, m))
-        for r in reversed(range(TERMS)):
+    def near_part(bounds: tuple[int, int]) -> None:
+        for start in range(*bounds, NEAR_BLOCK):
             if cancelled and cancelled():
                 raise Cancelled
+            block = slice(start, min(start + NEAR_BLOCK, bounds[1]))
+            offsets = js + phi[block, None]
+            offsets[offsets == 0] = np.inf  # t = k exactly: that term is added at the end
+            total[:, block] = np.einsum("cbj,bj->cb", windows[:, q[block] + 1], 1 / offsets)
+
+    _parallel(near_part, _ranges(m, NEAR_BLOCK))
+
+    # Far: |j| ≥ NEAR, as circular convolutions long enough (≥ 2·frames − 1) that nothing wraps around. Each row
+    # is its own convolution, so the rows run side by side, along with the next term's kernel.
+    if frames > NEAR:
+        size = _fast_length(2 * frames - 1)
+        spectrum = _parallel(lambda row: np.fft.rfft(row, size), b)
+        offsets = np.arange(NEAR, frames, dtype=np.float64)
+        horner = np.zeros((2 * channels, m))
+
+        def kernel_spectrum(r: int) -> np.ndarray:
             kernel = np.zeros(size)
             power = offsets ** -(r + 1)
             kernel[NEAR:frames] = power
             kernel[size - frames + 1:size - NEAR + 1] = ((-1) ** (r + 1) * power)[::-1]
-            far = np.fft.irfft(spectrum * np.fft.rfft(kernel), size)
-            horner *= -phi
-            horner += far[:, q]
-            del far
+            return np.fft.rfft(kernel)
+
+        def far_task(task: tuple) -> np.ndarray | None:
+            kind, value = task
+            if kind == "kernel":
+                return kernel_spectrum(value)
+            row, transform = value
+            horner[row] *= -phi
+            horner[row] += np.fft.irfft(spectrum[row] * transform, size)[q]
+            return None
+
+        transform = kernel_spectrum(TERMS - 1)
+        for r in reversed(range(TERMS)):
+            if cancelled and cancelled():
+                raise Cancelled
+            tasks = [("row", (row, transform)) for row in range(2 * channels)]
+            if r > 0:
+                tasks.append(("kernel", r - 1))
+            transform = _parallel(far_task, tasks)[-1]
+        del spectrum, transform
         total += horner
 
     y = ((sin_t * total[0::2] - cos_t * total[1::2]) / np.pi).T
@@ -398,7 +467,9 @@ def best_lag(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callab
     for channel in range(CHANNELS):  # one channel at a time, which bounds the memory the spectra take
         if cancelled and cancelled():
             raise Cancelled
-        spectrum += np.fft.rfft(reference[:, channel], size) * np.conj(np.fft.rfft(x[:, channel], size))
+        b_k, a_k = _parallel(lambda column: np.fft.rfft(column, size), (reference[:, channel], x[:, channel]))
+        spectrum += b_k * np.conj(a_k)
+        del b_k, a_k
     if not spectrum.any():
         return 0, 0.0
     if phat:
@@ -589,18 +660,7 @@ class _SincCurve:
         near = np.arange(-NEAR + 1, NEAR)  # j = centre − m
         index = offset - near
         near_values = np.where((index >= 0) & (index < count), values[np.clip(index, 0, count - 1)], 0.0)
-        far = np.zeros(TERMS)
-        for start in range(0, count, FAR_BLOCK):
-            if self.cancelled and self.cancelled():
-                raise Cancelled
-            j = offset - np.arange(start, min(start + FAR_BLOCK, count))
-            inverse = np.zeros(len(j))
-            keep = np.abs(j) >= NEAR
-            inverse[keep] = 1 / j[keep]
-            term = np.where(j % 2, -1.0, 1.0) * values[start:start + len(j)] * inverse
-            for s in range(TERMS):
-                far[s] += term.sum()
-                term *= inverse
+        far = _far_sums(values, offset, NEAR, TERMS, self.cancelled)
         near_sign = np.where(near % 2, -1.0, 1.0)
         zero = NEAR - 1  # the column of j = 0
         powers = np.arange(TERMS)
@@ -621,6 +681,32 @@ class _SincCurve:
             return r + sin / np.pi * poly, dr + cos * poly + sin / np.pi * dpoly
 
         return evaluate
+
+
+def _far_sums(values: np.ndarray, offset: int, nearest: int, terms: int, cancelled) -> np.ndarray:
+    """F_s = Σ values[m]·(−1)^j / j^(s+1) over j = offset − m with |j| ≥ nearest, for s = 0 … terms − 1: the far
+    sums of a local model. Blocks of FAR_BLOCK lags are summed side by side, then added up in order."""
+    count = len(values)
+
+    def block(start: int) -> list:
+        if cancelled and cancelled():
+            raise Cancelled
+        j = offset - np.arange(start, min(start + FAR_BLOCK, count))
+        inverse = np.zeros(len(j))
+        keep = np.abs(j) >= nearest
+        inverse[keep] = 1 / j[keep]
+        term = np.where(j % 2, -1.0, 1.0) * values[start:start + len(j)] * inverse
+        sums = []
+        for _ in range(terms):
+            sums.append(term.sum())
+            term *= inverse
+        return sums
+
+    far = np.zeros(terms)
+    for sums in _parallel(block, range(0, count, FAR_BLOCK)):
+        for s in range(terms):
+            far[s] += sums[s]
+    return far
 
 
 class _PhatCurve:
