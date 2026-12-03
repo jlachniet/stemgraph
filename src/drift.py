@@ -1,8 +1,11 @@
 """Clock-drift alignment: the speed and lag that best line a file up with a reference (see find_speed_and_offset)."""
 
+import bisect
 import math
+import threading
 from collections import OrderedDict
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
 
@@ -28,8 +31,8 @@ from audio import (
 MAX_DRIFT = 1e-3     # the largest speed difference searched: |speed − 1| ≤ 0.1%, 1000 ppm
 DRIFT_RATIO = (1000, 1001)  # 1 + MAX_DRIFT = 1001/1000, so that cutoffs like π/(1 + MAX_DRIFT) are worked out exactly
 WARP_TERMS = 9       # far terms of a warp; with |φ| ≤ ½ the series' ratio is at most 1/64, so 64**−9 ≈ 6e-17
-WARP_BLOCK = 1024    # output frames per block of a warp's direct sum, small enough to stay in the cache
-WARP_STRETCH = 16 * WARP_BLOCK  # output frames whose far terms and finishing are worked out together
+WARP_BLOCK = 2048    # output frames per block of a warp's direct sum: its arrays stay in the cache, with few calls
+WARP_STRETCH = 8 * WARP_BLOCK  # output frames whose far terms and finishing are worked out together
 DRIFT_PAD = 256      # frames past the file that a warp's range always covers, at any speed in range
 DRIFT_LEVELS = (256, 64, 16, 4)  # decimation factors of the coarse searches, coarsest first
 DRIFT_MARGIN = 65536  # frames kept past the file in a coarse signal (its low-pass tails further out are bounded)
@@ -54,6 +57,19 @@ CACHE_FULL = 3       # full-rate slices kept while searching
 CACHE_COARSE = 8     # coarse slices kept while searching
 
 RHO = MAX_DRIFT
+
+_helper_pool: ThreadPoolExecutor | None = None
+_helper_lock = threading.Lock()
+
+
+def _helper() -> ThreadPoolExecutor:
+    """One thread, apart from audio's workers, for work that goes on while this thread does something else. It can
+    use the workers itself."""
+    global _helper_pool
+    with _helper_lock:
+        if _helper_pool is None:
+            _helper_pool = ThreadPoolExecutor(1, thread_name_prefix="stemgraph-helper")
+    return _helper_pool
 
 
 # --- Warping ---
@@ -112,17 +128,28 @@ def drift_geometry(frames: int) -> tuple[int, int, int]:
     return pivot, first, last - first + 1
 
 
-def _two_product(a: float, b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """a·b as an unevaluated sum p + e, exactly (Dekker's product)."""
-    p = a * b
+def _two_product(a: float, b: np.ndarray, p: np.ndarray, error: np.ndarray, work: np.ndarray) -> None:
+    """a·b as an unevaluated sum p + error, exactly (Dekker's product), into p and error. `work` is scratch space for
+    three arrays like b."""
+    np.multiply(b, a, out=p)
     split = 134217729.0  # 2**27 + 1
     ca = split * a
     a_high = ca - (ca - a)
     a_low = a - a_high
-    cb = split * b
-    b_high = cb - (cb - b)
-    b_low = b - b_high
-    return p, ((a_high * b_high - p) + a_high * b_low + a_low * b_high) + a_low * b_low
+    b_high, b_low, product = work
+    np.multiply(b, split, out=b_high)  # cb
+    np.subtract(b_high, b, out=b_low)
+    np.subtract(b_high, b_low, out=b_high)  # cb − (cb − b)
+    np.subtract(b, b_high, out=b_low)
+    # ((a_high·b_high − p) + a_high·b_low + a_low·b_high) + a_low·b_low, added in that order
+    np.multiply(b_high, a_high, out=error)
+    error -= p
+    np.multiply(b_low, a_high, out=product)
+    error += product
+    b_high *= a_low
+    error += b_high
+    b_low *= a_low
+    error += b_low
 
 
 class _Warper:
@@ -153,34 +180,42 @@ class _Warper:
         signs = np.where(np.arange(frames) % 2, -1.0, 1.0)
         self.c = np.ascontiguousarray(x.T * signs)  # x[k]·(−1)^k, one row per channel
         # Near: k = q − j for |j| < NEAR. Padding the rows so that every such k is in range, window q − q_first holds
-        # k = q − NEAR + 1 … q + NEAR − 1, i.e. j = NEAR − 1 down to −NEAR + 1; reversed, j ascending.
+        # k = q + NEAR − 1 down to q − NEAR + 1, i.e. j ascending. The padded rows are stored reversed, so that each
+        # window runs forwards in memory and a run of them is a view that einsum reads as it would a copy.
         offset = self.q_first - NEAR + 1
-        padded = np.zeros((channels, span + 2 * NEAR - 2))
-        padded[:, -offset:frames - offset] = self.c
-        self.windows = np.lib.stride_tricks.sliding_window_view(padded, 2 * NEAR - 1, axis=1)[:, :, ::-1]
+        reversed_rows = np.zeros((channels, span + 2 * NEAR - 2))
+        reversed_rows[:, ::-1][:, -offset:frames - offset] = self.c
+        self.windows = np.lib.stride_tricks.sliding_window_view(reversed_rows, 2 * NEAR - 1, axis=1)[:, ::-1]
+        # j for every row of a block, shared by every piece: φ is spread across a row and j added as one contiguous
+        # sum, which is much quicker than broadcasting both into short rows.
+        self.js = np.tile(np.arange(-NEAR + 1, NEAR, dtype=np.float64), (WARP_BLOCK, 1))
         self.far = np.zeros((channels, WARP_TERMS, span))
         # F_r[q] for q = q_first + i is entry frames − 1 + i of c ∗ kernel, kernel[n] = 1/j^(r+1) at j = j_first + n.
         # Each channel is its own convolution, so they run side by side, along with the next power's transform.
         j_first = self.q_first - (frames - 1)
         length = span + frames - 1
         size = _fast_length(frames + length - 1)
-        spectra = _parallel(lambda row: np.fft.rfft(row, size), self.c)
         j = np.arange(j_first, j_first + length, dtype=np.float64)
         inverse = np.zeros(length)
         keep = np.abs(j) >= NEAR
         inverse[keep] = 1 / j[keep]
         del j, keep
         power = inverse.copy()
+        *spectra, transform = _parallel(lambda row: np.fft.rfft(row, size), [*self.c, power])
+        # Each channel keeps its buffers from one power to the next, which saves the system handing out fresh memory.
+        products = np.empty((channels, size // 2 + 1), dtype=np.complex128)
+        convolved = np.empty((channels, size))
 
         def task(item: tuple) -> np.ndarray | None:
             kind, value = item
             if kind == "power":
                 return np.fft.rfft(value, size)
             channel, r, transform = value
-            self.far[channel, r] = np.fft.irfft(spectra[channel] * transform, size)[frames - 1:frames - 1 + span]
+            np.multiply(spectra[channel], transform, out=products[channel])
+            np.fft.irfft(products[channel], size, out=convolved[channel])
+            self.far[channel, r] = convolved[channel, frames - 1:frames - 1 + span]
             return None
 
-        transform = np.fft.rfft(power, size)
         for r in range(WARP_TERMS):
             if cancelled and cancelled():
                 raise Cancelled
@@ -194,60 +229,109 @@ class _Warper:
         """w for speed 1 + epsilon: (count, channels). Pieces of the range of m are worked out side by side, each in
         the same blocks of WARP_BLOCK as the whole would be, so every frame is worked out the same way."""
         y = np.empty((self.count, self.x.shape[1]))
-        _parallel(lambda bounds: self._warp_part(float(epsilon), *bounds, y), _ranges(self.count, WARP_BLOCK))
+        _parallel(lambda bounds: self._warp_part(float(epsilon), *bounds, y),
+                  _ranges(self.count, WARP_BLOCK, WARP_STRETCH // WARP_BLOCK))
         return y
 
     def _warp_part(self, epsilon: float, start: int, stop: int, y: np.ndarray) -> None:
         """Rows start … stop − 1 of the warp for speed 1 + epsilon (start a multiple of WARP_BLOCK), into y, in
-        stretches of WARP_STRETCH frames whose working arrays stay in the cache."""
+        stretches of WARP_STRETCH frames whose working arrays stay in the cache. They're made once and reused, and
+        the loops make few numpy calls: allocating, and each call, takes locks that the other threads wait on."""
         channels = self.x.shape[1]
-        js = np.arange(-NEAR + 1, NEAR)
-        offsets = np.empty((WARP_BLOCK, 2 * NEAR - 1))
-        inverse = np.empty((WARP_BLOCK, 2 * NEAR - 1))
-        window = np.empty((channels, WARP_BLOCK, 2 * NEAR - 1))
+        js, windows, einsum = self.js, self.windows, np.einsum
+        inverse = np.empty((WARP_BLOCK, 2 * NEAR - 1))  # j + φ, then 1/(j + φ) in place
+        size = min(WARP_STRETCH, stop - start)
+        offset, s, error, whole, phi = np.empty((5, size))
+        work = np.empty((3, size))
+        index, q = np.empty((2, size), dtype=np.int64)
+        on_sample, odd = np.empty((2, size), dtype=bool)
+        total, horner = np.empty((2, channels, size))
+        gathered = None  # far terms where q isn't one run
         for stretch in range(start, stop, WARP_STRETCH):
+            if self.cancelled and self.cancelled():
+                raise Cancelled
             end = min(stretch + WARP_STRETCH, stop)
-            m = np.arange(self.first + stretch, self.first + end, dtype=np.int64)
-            s, error = _two_product(epsilon, (m - self.pivot).astype(np.float64))  # ε(m − p) = s + error
-            whole = np.round(s)
-            phi = (s - whole) + error  # s − whole is exact
-            q = m + whole.astype(np.int64)
-            index = q - self.q_first
-            # round(ε(m − p)) is monotonic in m, so q's steps are all at least 1 or all at most 1: q steps by 1
-            # throughout a run of n frames exactly when it rises by n − 1 across it, and then the run's windows and
-            # far terms are slices rather than gathers.
-            total = np.empty((channels, end - stretch))
-            for block_start in range(0, end - stretch, WARP_BLOCK):
-                if self.cancelled and self.cancelled():
-                    raise Cancelled
-                block = slice(block_start, block_start + WARP_BLOCK)
-                n = len(phi[block])
-                np.add(js, phi[block, None], out=offsets[:n])
+            length = end - stretch
+            if length < size:  # the piece's last stretch
+                offset, s, error, whole, phi, index, q, on_sample, odd = (
+                    array[:length] for array in (offset, s, error, whole, phi, index, q, on_sample, odd))
+                work, total, horner = work[:, :length], total[:, :length], horner[:, :length]
+            # m − p, exactly: whole numbers well within float64's
+            offset[:] = np.arange(self.first + stretch - self.pivot, self.first + end - self.pivot, dtype=np.float64)
+            _two_product(epsilon, offset, s, error, work)  # ε(m − p) = s + error
+            np.round(s, out=whole)
+            np.subtract(s, whole, out=phi)  # exact
+            phi += error
+            offset += whole  # q − p, exactly
+            np.copyto(index, offset, casting="unsafe")
+            index += self.pivot - self.q_first  # q − q_first
+            # round(ε(m − p)) is monotonic in m, so q's steps are all at least 1 or all at most 1. Where they're
+            # all 1, a run of windows and far terms is a slice rather than a gather; blocks are split into such
+            # runs, each worked out by the same einsum as the whole block would be.
+            np.equal(phi, 0, out=on_sample)
+            any_on_sample = bool(on_sample.any())
+            steps = work[0, :length - 1].view(np.int64)
+            np.subtract(index[1:], index[:-1], out=steps)
+            breaks = np.flatnonzero(steps != 1) + 1  # where a new run of q starts
+            whole_runs = len(breaks) == 0
+            if whole_runs:
+                lows = index[::WARP_BLOCK].tolist()
+            else:
+                cuts = np.union1d(np.arange(0, length, WARP_BLOCK), breaks)
+                cut_list, low_list = cuts.tolist(), index[cuts].tolist()
+            for block_start in range(0, length, WARP_BLOCK):
+                block_stop = min(block_start + WARP_BLOCK, length)
+                n = block_stop - block_start
+                part = inverse[:n]
+                np.copyto(part, phi[block_start:block_stop, None])
+                np.add(part, js[:n], out=part)
                 # t = k exactly: that term is added at the end. With |j| ≥ 1 elsewhere and |φ| < 1, j + φ is 0 only
                 # at j = 0 with φ = 0.
-                on_sample = phi[block] == 0
-                if on_sample.any():
-                    offsets[:n][on_sample, NEAR - 1] = np.inf
-                np.divide(1, offsets[:n], out=inverse[:n])
-                low = int(index[block_start])
-                if n == WARP_BLOCK and int(index[block_start + n - 1]) - low == n - 1:
-                    np.copyto(window, self.windows[:, low:low + n])
-                    near = window
-                else:
-                    near = self.windows[:, index[block]]
-                total[:, block] = np.einsum("cbj,bj->cb", near, inverse[:n])
-            low = int(index[0])
-            run = int(index[-1]) - low == len(index) - 1
-            minus_phi = -phi
-            horner = np.zeros((channels, end - stretch))
+                if any_on_sample and on_sample[block_start:block_stop].any():
+                    part[on_sample[block_start:block_stop], NEAR - 1] = np.inf
+                np.divide(1, part, out=part)
+                if whole_runs:
+                    low = lows[block_start // WARP_BLOCK]
+                    einsum("cbj,bj->cb", windows[:, low:low + n], part, out=total[:, block_start:block_stop])
+                    continue
+                first = bisect.bisect_left(cut_list, block_start)
+                last = bisect.bisect_left(cut_list, block_stop)
+                for i in range(first, last):
+                    run_start = cut_list[i]
+                    run_stop = cut_list[i + 1] if i + 1 < last else block_stop
+                    low = low_list[i]
+                    einsum("cbj,bj->cb", windows[:, low:low + run_stop - run_start],
+                           part[run_start - block_start:run_stop - block_start], out=total[:, run_start:run_stop])
+            if whole_runs:
+                low = int(index[0])
+                far = self.far[:, :, low:low + length]
+            else:
+                if gathered is None:
+                    gathered = np.empty((channels, WARP_TERMS, size))
+                far = gathered[:, :, :length]
+                for channel in range(channels):
+                    for r in range(WARP_TERMS):
+                        np.take(self.far[channel, r], index, out=far[channel, r])
+            minus_phi = whole  # reused
+            np.negative(phi, out=minus_phi)
+            horner.fill(0.0)
             for r in reversed(range(WARP_TERMS)):
                 horner *= minus_phi
-                horner += self.far[:, r, low:low + len(index)] if run else self.far[:, r, index]
+                horner += far[:, r]
             total += horner
-            sign = np.where(q % 2, -1.0, 1.0)
-            part = (total * (sign * np.sin(np.pi * phi) / np.pi)).T
-            exact = (phi == 0) & (q >= 0) & (q < len(self.x))
-            part[exact] += self.x[q[exact]]
+            np.add(index, self.q_first, out=q)
+            # (−1)^q·sin(πφ)/π; negating is multiplying by −1, exactly
+            scale = offset  # reused
+            np.multiply(phi, np.pi, out=scale)
+            np.sin(scale, out=scale)
+            np.copyto(odd, q % 2, casting="unsafe")
+            np.negative(scale, out=scale, where=odd)
+            scale /= np.pi
+            total *= scale
+            part = total.T
+            if any_on_sample:
+                exact = on_sample & (q >= 0) & (q < len(self.x))
+                part[exact] += self.x[q[exact]]
             y[stretch:end] = part
 
 
@@ -339,7 +423,8 @@ class _Spectrum:
         fourth = square * inverse ** 2
         residue = m % (2 * BAND_GRID)
         del m
-        for channel in range(channels):
+
+        def task(channel: int) -> None:  # each channel is its own, so they run side by side
             if cancelled and cancelled():
                 raise Cancelled
             spectrum = np.fft.rfft(v[:, channel], size) if spectra is None else spectra[channel]
@@ -356,6 +441,8 @@ class _Spectrum:
             self.groups[channel] = np.bincount(residue, weights=tail * inverse, minlength=2 * BAND_GRID)
             # Σ|coefficient| ≤ 1 + (2/π)·(1 + ln frames); the residue sums add a little rounding of their own.
             self.margin[channel] = 4 * unit * (1 + math.log(max(frames, 1)))
+
+        _parallel(task, range(channels))
 
     def above(self, omega: float) -> np.ndarray:
         """Upper bounds, per channel, of the energy above `omega` (0 ≤ omega ≤ π)."""
@@ -378,13 +465,22 @@ def _abel(v: np.ndarray, numerator: int, denominator: int) -> tuple[np.ndarray, 
     gives the plain sinc sum, whose phases are (−1)^k."""
     frames, channels = v.shape
     cos, sin = _cos_sin_pi(numerator * np.arange(frames, dtype=np.int64), denominator)
+    phases = cos - 1j * sin
+    del cos, sin
     first, last = np.empty(channels), np.empty(channels)
-    for channel in range(channels):
-        sums = np.cumsum(v[:, channel] * (cos - 1j * sin))
+
+    def task(channel: int) -> None:  # each channel is its own, so they run side by side
+        sums = np.multiply(v[:, channel], phases)
+        np.cumsum(sums, out=sums)
         total = sums[-1]
         margin = 2 * frames * np.finfo(np.float64).eps * float(np.abs(v[:, channel]).sum())
-        first[channel] = float(np.abs(sums).max()) + margin
-        last[channel] = max(abs(total), float(np.abs(total - sums[:-1]).max(initial=0.0))) + margin
+        magnitudes = np.abs(sums)
+        first[channel] = float(magnitudes.max()) + margin
+        np.subtract(total, sums[:-1], out=sums[:-1])
+        np.abs(sums[:-1], out=magnitudes[:-1])
+        last[channel] = max(abs(total), float(magnitudes[:-1].max(initial=0.0))) + margin
+
+    _parallel(task, range(channels))
     return first, last
 
 
@@ -458,13 +554,15 @@ class _Level:
         self.round = ROUNDING * math.log2(size) * math.sqrt(self.energies)  # what a value's rounding can reach
         self.round_energy = ROUNDING * math.log2(size) * 2 / (1 - RHO) * float(np.sum(a * a))
         self.capacity, self.cache = capacity, OrderedDict()
+        self.kernels = {}  # grid kernels, shared by the slices' curves (see audio._sinc_kernel)
 
-    def slice(self, epsilon: float) -> "_Slice":
+    def slice(self, epsilon: float, made: "_Slice | None" = None) -> "_Slice":
+        """The slice at `epsilon`, from the cache, or else `made` (that slice, worked out ahead) or a new one."""
         found = self.cache.get(epsilon)
         if found is not None:
             self.cache.move_to_end(epsilon)
             return found
-        found = _Slice(self, epsilon)
+        found = made if made is not None else _Slice(self, epsilon)
         self.cache[epsilon] = found
         while len(self.cache) > self.capacity:
             self.cache.popitem(last=False)
@@ -472,6 +570,37 @@ class _Level:
             i = int(np.argmax(np.abs(found.values)))
             self.search.offer(found, self.lag_first + i, float(found.values[i]))
         return found
+
+    def slices(self, epsilons: list):
+        """slice(ε) for each of `epsilons` in turn, as a generator, exactly as calling slice() in that order would
+        give. A new slice's transforms run on a helper thread while the next one's warp is worked out here, and
+        while the caller uses the slice before: a lone transform leaves most of the workers idle."""
+        epsilons = list(epsilons)
+        ahead = []  # indices to work out ahead: the first time each ε not cached now comes up
+        for i, epsilon in enumerate(epsilons):
+            if epsilon not in self.cache and epsilon not in epsilons[:i]:
+                ahead.append(i)
+        pending = {}  # index: Future of its _Slice
+        queue = iter(ahead)
+
+        def start_next() -> None:
+            i = next(queue, None)
+            if i is not None:
+                w = self.warper.warp(epsilons[i])
+                pending[i] = _helper().submit(_Slice, self, epsilons[i], w)
+
+        try:
+            start_next()
+            for i, epsilon in enumerate(epsilons):
+                made = None
+                if i in pending:
+                    start_next()  # its warp, while this one's transforms run
+                    made = pending.pop(i).result()
+                yield self.slice(epsilon, made)
+        finally:
+            for future in pending.values():
+                future.cancel()
+            wait(list(pending.values()))
 
     def units_from(self, level: "_Level", units: np.ndarray) -> np.ndarray:
         """This level's units covering the lags of the cells `units` of a coarser `level`."""
@@ -494,9 +623,11 @@ class _Slice:
     """A level's warp at speed 1 + `epsilon`: its energy and its correlation at every whole lag, with bounds on
     |C| over lag cells (from grid passes over every cell, or local models for a few)."""
 
-    def __init__(self, level: _Level, epsilon: float):
+    def __init__(self, level: _Level, epsilon: float, w: np.ndarray | None = None):
+        """`w` is the level's warp at `epsilon`, if already worked out."""
         self.level, self.epsilon = level, epsilon
-        w = level.warper.warp(epsilon)
+        if w is None:
+            w = level.warper.warp(epsilon)
         if level.cancelled and level.cancelled():
             raise Cancelled
         channels = w.shape[1]
@@ -509,8 +640,9 @@ class _Slice:
 
         *products, self.norm2 = _parallel(task, [(w, channel) for channel in range(channels + 1)])
         del w
-        spectrum = np.zeros(level.size // 2 + 1, dtype=np.complex128)
-        for product in products:  # added in channel order
+        spectrum = products[0]
+        spectrum += 0.0  # as if added to zeros, which turns −0 into 0
+        for product in products[1:]:  # added in channel order
             spectrum += product
         del products
         r = np.fft.irfft(spectrum, level.size)
@@ -547,7 +679,8 @@ class _Slice:
         """A grid pass: |C| at the next finer grid of points within every cell."""
         level = self.level
         if self.curve is None:
-            self.curve = _SincCurve(self.values, level.lag_first, level.k_tau, level.energies, level.cancelled)
+            self.curve = _SincCurve(self.values, level.lag_first, level.k_tau, level.energies, level.cancelled,
+                                    level.kernels)
         self.grid_level += 1
         cell_max = self.cell_max
         for numerator in range(1, 1 << self.grid_level, 2):
@@ -734,8 +867,7 @@ class _Search:
         for _ in range(ESTIMATE_ROUNDS):
             points = [min(max(e, -RHO), RHO) for e in (epsilon - step, epsilon, epsilon + step)]
             values = []
-            for e in points:
-                found = self.full.slice(e)
+            for found in self.full.slices(points):
                 values.append(float(np.abs(found.values).max()) / math.sqrt(found.norm2))
             bend = values[0] - 2 * values[1] + values[2]
             if not bend < 0:
@@ -772,7 +904,7 @@ class _Search:
             # is larger anyway.
             slack = max(e_term, ((self.best + self.tol) * denominator - level.error) / (4 * scale))
             if denominator > 0:
-                ends = (level.slice(low), level.slice(high))
+                ends = tuple(level.slices([low, high]))
                 bound = np.maximum(ends[0].bound(units, slack), ends[1].bound(units, slack))
                 keep = (scale * (bound + e_term) + level.error) / denominator > self.best + self.tol
                 units = units[keep]
@@ -959,8 +1091,7 @@ class _Search:
             clusters.append((lo, last, (low_lag + high_lag) // 2))
         models = [[None] * len(clusters) for _ in range(count)]
         norms = np.empty(count)
-        for q, epsilon in enumerate(epsilons):
-            node = level.slice(float(epsilon))
+        for q, node in enumerate(level.slices([float(epsilon) for epsilon in epsilons])):
             norms[q] = node.norm2
             for k, (lo, last, centre) in enumerate(clusters):
                 reach = max(centre - (lag_first + lo), lag_first + last + 1 - centre)

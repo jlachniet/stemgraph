@@ -42,6 +42,9 @@ ALIGN_ROUNDS = 60    # and halves them at most this often, which is past float64
 PHAT_TERMS = 26      # Taylor terms of a GCC-PHAT local model; the rest is below (π/2)**26/26! ≈ 3e-22, relative
 SINC_TERMS = 15      # Taylor terms of sinc near 0; the rest is below (π/2)**30/31! ≈ 1e-28
 FAR_BLOCK = 1 << 20  # lags per block when a cross-correlation local model sums its far terms
+PAIRWISE_LEAF = 1 << 16  # longest piece _far_sums sums at once: numpy sums one this long in a single call
+PAIRWISE_GROUP = 8  # pieces per task when _power_sums spreads them over the workers
+KERNEL_CACHE = 1 << 27  # bytes of grid kernels a search level keeps for reuse (see _sinc_kernel)
 
 ROUNDING = 64 * np.finfo(np.float64).eps
 
@@ -63,8 +66,14 @@ class Cancelled(Exception):
 # Half the logical CPUs: the work is memory-bound, and two threads sharing a core's cache (SMT) were slower than one.
 WORKERS = max(1, (os.cpu_count() or 1) // 2)
 PIECES_PER_WORKER = 4  # pieces a long loop is split into per worker, so that uneven pieces still keep every one busy
+ELEMENTWISE_PIECE = 1 << 16  # elements per piece when an element-wise function is spread over the workers
 _pool: ThreadPoolExecutor | None = None
 _pool_lock = threading.Lock()
+_worker = threading.local()  # .active is True on the pool's threads
+
+
+def _mark_worker() -> None:
+    _worker.active = True
 
 
 def _parallel(function: Callable, items: Iterable) -> list:
@@ -72,16 +81,17 @@ def _parallel(function: Callable, items: Iterable) -> list:
     matters here (FFTs, einsum, gathers, element-wise maths), so this uses every core.
 
     Each item is worked out exactly as it would be on its own, so results never depend on the number of threads:
-    callers split work only where the pieces are independent and combine them in a fixed order. Not to be nested.
+    callers split work only where the pieces are independent and combine them in a fixed order. Called from a worker
+    thread, it works through the items there, as waiting on the others from inside could leave none to run them.
     If an item raises, the rest are waited for (or dropped, if not started) and the first error is raised.
     """
     items = list(items)
-    if WORKERS == 1 or len(items) <= 1:
+    if WORKERS == 1 or len(items) <= 1 or getattr(_worker, "active", False):
         return [function(item) for item in items]
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="stemgraph")
+            _pool = ThreadPoolExecutor(WORKERS, thread_name_prefix="stemgraph", initializer=_mark_worker)
     futures = [_pool.submit(function, item) for item in items]
     try:
         return [future.result() for future in futures]
@@ -92,11 +102,23 @@ def _parallel(function: Callable, items: Iterable) -> list:
         raise
 
 
-def _ranges(count: int, unit: int) -> list[tuple[int, int]]:
+def _elementwise(function: Callable, values: np.ndarray) -> np.ndarray:
+    """function(values) for a ufunc such as np.cos that works out each element on its own (the same bits in any
+    piece, which holds for numpy's float64 cos and sin), in pieces side by side."""
+    values = np.ascontiguousarray(values)
+    out = np.empty_like(values, dtype=np.float64)
+    flat, flat_out = values.reshape(-1), out.reshape(-1)
+    _parallel(lambda bounds: function(flat[bounds[0]:bounds[1]], out=flat_out[bounds[0]:bounds[1]]),
+              _ranges(flat.size, ELEMENTWISE_PIECE))
+    return out
+
+
+def _ranges(count: int, unit: int, least: int = 1) -> list[tuple[int, int]]:
     """0 … count split into (start, stop) pieces for _parallel, every start a multiple of `unit`, so that work done
-    in blocks of `unit` from 0 keeps the same blocks."""
+    in blocks of `unit` from 0 keeps the same blocks. Each piece but the last has at least `least` blocks, so that
+    short work isn't spread so thin that handing it out costs more than it saves."""
     blocks = -(-count // unit)
-    per_piece = max(1, -(-blocks // (WORKERS * PIECES_PER_WORKER)))
+    per_piece = max(least, -(-blocks // (WORKERS * PIECES_PER_WORKER)))
     return [(start, min(start + per_piece * unit, count)) for start in range(0, count, per_piece * unit)]
 
 
@@ -149,7 +171,7 @@ def _cos_sin_pi(numerator: np.ndarray, denominator: int) -> tuple[np.ndarray, np
         cos, sin = _cos_sin_pi(np.arange(2 * denominator, dtype=np.int64), denominator)
         return cos[turns], sin[turns]
     angle = np.pi * turns / denominator
-    cos, sin = np.cos(angle), np.sin(angle)
+    cos, sin = _elementwise(np.cos, angle), _elementwise(np.sin, angle)
     quarter = (2 * turns) % denominator == 0
     index = (2 * turns[quarter]) // denominator  # 0..3
     cos[quarter] = np.array([1.0, 0.0, -1.0, 0.0])[index]
@@ -237,38 +259,51 @@ def resample(x: np.ndarray, rate_in: int, rate_out: int, cancelled: Callable[[],
     _parallel(near_part, _ranges(m, NEAR_BLOCK))
 
     # Far: |j| ≥ NEAR, as circular convolutions long enough (≥ 2·frames − 1) that nothing wraps around. Each row
-    # is its own convolution, so the rows run side by side, along with the next term's kernel.
+    # is its own convolution, so the rows run side by side, along with the next term's kernel. Each row keeps its
+    # buffers from one term to the next, which saves the system handing out fresh memory each time.
     if frames > NEAR:
         size = _fast_length(2 * frames - 1)
-        spectrum = _parallel(lambda row: np.fft.rfft(row, size), b)
         offsets = np.arange(NEAR, frames, dtype=np.float64)
         horner = np.zeros((2 * channels, m))
+        minus_phi = -phi
+        products = np.empty((2 * channels, size // 2 + 1), dtype=np.complex128)
+        convolved = np.empty((2 * channels, size))
 
-        def kernel_spectrum(r: int) -> np.ndarray:
-            kernel = np.zeros(size)
-            power = offsets ** -(r + 1)
-            kernel[NEAR:frames] = power
-            kernel[size - frames + 1:size - NEAR + 1] = ((-1) ** (r + 1) * power)[::-1]
-            return np.fft.rfft(kernel)
+        def powers(r: int) -> np.ndarray:  # offsets ** −(r + 1), in pieces side by side
+            exponent = -(r + 1)
+
+            def piece(values: np.ndarray, out: np.ndarray) -> None:
+                out[...] = values ** exponent  # as `**` does it on the whole, which treats −1 specially
+
+            return _elementwise(piece, offsets)
 
         def far_task(task: tuple) -> np.ndarray | None:
             kind, value = task
             if kind == "kernel":
-                return kernel_spectrum(value)
+                r, power = value
+                kernel = np.zeros(size)
+                kernel[NEAR:frames] = power
+                kernel[size - frames + 1:size - NEAR + 1] = ((-1) ** (r + 1) * power)[::-1]
+                return np.fft.rfft(kernel)
+            if kind == "spectrum":
+                return np.fft.rfft(value, size)
             row, transform = value
-            horner[row] *= -phi
-            horner[row] += np.fft.irfft(spectrum[row] * transform, size)[q]
+            horner[row] *= minus_phi
+            np.multiply(spectrum[row], transform, out=products[row])
+            np.fft.irfft(products[row], size, out=convolved[row])
+            horner[row] += convolved[row][q]
             return None
 
-        transform = kernel_spectrum(TERMS - 1)
+        *spectrum, transform = _parallel(far_task, [*(("spectrum", row) for row in b),
+                                                    ("kernel", (TERMS - 1, powers(TERMS - 1)))])
         for r in reversed(range(TERMS)):
             if cancelled and cancelled():
                 raise Cancelled
             tasks = [("row", (row, transform)) for row in range(2 * channels)]
             if r > 0:
-                tasks.append(("kernel", r - 1))
+                tasks.append(("kernel", (r - 1, powers(r - 1))))
             transform = _parallel(far_task, tasks)[-1]
-        del spectrum, transform
+        del spectrum, transform, products, convolved
         total += horner
 
     y = ((sin_t * total[0::2] - cos_t * total[1::2]) / np.pi).T
@@ -625,12 +660,31 @@ def _envelope(u, v, ru, rv, slope_u, slope_v, curvature) -> np.ndarray:
     return most
 
 
+def _sinc_kernel(count: int, size: int, numerator: int, denominator: int, kernels: dict | None) -> np.ndarray:
+    """The rfft of length `size` of sinc(j + numerator/denominator) for j = −(count − 1) … count − 1, placed
+    circularly: what _SincCurve.grid convolves with. It depends only on these, so curves of the same length can
+    share it through `kernels`, if given, which keeps them while they add up to at most KERNEL_CACHE bytes."""
+    key = (count, size, numerator, denominator)
+    if kernels is not None and key in kernels:
+        return kernels[key]
+    j = np.arange(-(count - 1), count)
+    _, sin = _cos_sin_pi(j * denominator + numerator, denominator)  # sin(π(j + φ)), reduced exactly
+    kernel = np.zeros(size)
+    kernel[j % size] = sin / (np.pi * (j + numerator / denominator))
+    found = np.fft.rfft(kernel)
+    if kernels is not None and found.nbytes + sum(value.nbytes for value in kernels.values()) <= KERNEL_CACHE:
+        kernels[key] = found
+    return found
+
+
 class _SincCurve:
     """Plain cross-correlation between whole lags: r(τ) = Σ_D r[D]·sinc(τ − D)."""
 
-    def __init__(self, values: np.ndarray, first: int, curvature: float, energies: float, cancelled):
-        """`curvature` ≥ |r″| everywhere; `energies` is the product of the two signals' energies, which bounds r²."""
-        self.values, self.first, self.cancelled = values, first, cancelled
+    def __init__(self, values: np.ndarray, first: int, curvature: float, energies: float, cancelled,
+                 kernels: dict | None = None):
+        """`curvature` ≥ |r″| everywhere; `energies` is the product of the two signals' energies, which bounds r².
+        `kernels` keeps grid kernels for other curves of the same length (see _sinc_kernel)."""
+        self.values, self.first, self.cancelled, self.kernels = values, first, cancelled, kernels
         count = len(values)
         self.size = _fast_length(2 * count - 1)  # circular convolutions of this length don't wrap for any lag
         self.spectrum = None
@@ -644,11 +698,8 @@ class _SincCurve:
         count = len(self.values)
         if self.spectrum is None:
             self.spectrum = np.fft.rfft(self.values, self.size)
-        j = np.arange(-(count - 1), count)
-        _, sin = _cos_sin_pi(j * denominator + numerator, denominator)  # sin(π(j + φ)), reduced exactly
-        kernel = np.zeros(self.size)
-        kernel[j % self.size] = sin / (np.pi * (j + numerator / denominator))
-        return np.fft.irfft(self.spectrum * np.fft.rfft(kernel), self.size)[:count - 1]
+        return np.fft.irfft(self.spectrum * _sinc_kernel(count, self.size, numerator, denominator, self.kernels),
+                            self.size)[:count - 1]
 
     def model(self, centre: int):
         """r(centre + φ) and r′ for |φ| ≤ ½. Lags within NEAR of the centre are summed directly; for the rest, as in
@@ -683,24 +734,89 @@ class _SincCurve:
         return evaluate
 
 
+def _pairwise_leaves(count: int) -> list[tuple[int, int]]:
+    """The pieces, in order, at most PAIRWISE_LEAF long, that numpy's pairwise summation of `count` contiguous
+    float64 values splits them into: halves, each rounded down to a multiple of 8 for the first, until short enough.
+    Summing each with .sum() and adding the sums as _pairwise_join does gives exactly the whole's .sum()."""
+    leaves = []
+
+    def split(low: int, high: int) -> None:
+        if high - low <= PAIRWISE_LEAF:
+            leaves.append((low, high))
+            return
+        half = (high - low) // 2
+        half -= half % 8
+        split(low, low + half)
+        split(low + half, high)
+
+    split(0, count)
+    return leaves
+
+
+def _pairwise_join(sums: Iterable, count: int):
+    """The sum of `count` values from the sums of their _pairwise_leaves, added in numpy's order."""
+    sums = iter(sums)
+
+    def join(low: int, high: int):
+        if high - low <= PAIRWISE_LEAF:
+            return next(sums)
+        half = (high - low) // 2
+        half -= half % 8
+        left = join(low, low + half)
+        return left + join(low + half, high)
+
+    return join(0, count)
+
+
+def _power_sums(term: np.ndarray, ratio: np.ndarray, count: int) -> list:
+    """The sums of term, term·ratio, term·ratio·ratio, … (`count` of them, each product formed from the last, as
+    `term *= ratio` would), each exactly as .sum() would add it up, but worked out a piece at a time (see
+    _pairwise_leaves), every power of a piece while it's in the cache, side by side. `term` is left as it is."""
+    length = len(term)
+    leaves = _pairwise_leaves(length)
+    groups = [leaves[i:i + PAIRWISE_GROUP] for i in range(0, len(leaves), PAIRWISE_GROUP)]
+
+    def group_sums(group: list) -> list:
+        found = []
+        for low, high in group:
+            piece = term[low:high].copy()
+            sums = []
+            for k in range(count):
+                sums.append(piece.sum())
+                if k + 1 < count:
+                    piece *= ratio[low:high]
+            found.append(sums)
+        return found
+
+    sums = [leaf for found in _parallel(group_sums, groups) for leaf in found]
+    return [_pairwise_join((leaf[k] for leaf in sums), length) for k in range(count)]
+
+
 def _far_sums(values: np.ndarray, offset: int, nearest: int, terms: int, cancelled) -> np.ndarray:
     """F_s = Σ values[m]·(−1)^j / j^(s+1) over j = offset − m with |j| ≥ nearest, for s = 0 … terms − 1: the far
-    sums of a local model. Blocks of FAR_BLOCK lags are summed side by side, then added up in order."""
+    sums of a local model. Blocks of FAR_BLOCK lags are summed side by side, then added up in order.
+
+    Each block's sums are those of numpy's .sum() over the whole block, but worked out a piece at a time (see
+    _pairwise_leaves), every power of a piece while it's in the cache, rather than a pass over the block per power.
+    """
     count = len(values)
 
     def block(start: int) -> list:
         if cancelled and cancelled():
             raise Cancelled
-        j = offset - np.arange(start, min(start + FAR_BLOCK, count))
-        inverse = np.zeros(len(j))
-        keep = np.abs(j) >= nearest
-        inverse[keep] = 1 / j[keep]
-        term = np.where(j % 2, -1.0, 1.0) * values[start:start + len(j)] * inverse
-        sums = []
-        for _ in range(terms):
-            sums.append(term.sum())
-            term *= inverse
-        return sums
+        length = min(FAR_BLOCK, count - start)
+        leaves = _pairwise_leaves(length)
+        sums = np.empty((terms, len(leaves)))
+        for i, (low, high) in enumerate(leaves):
+            j = offset - np.arange(start + low, start + high)
+            inverse = np.zeros(len(j))
+            keep = np.abs(j) >= nearest
+            inverse[keep] = 1 / j[keep]
+            term = np.where(j % 2, -1.0, 1.0) * values[start + low:start + high] * inverse
+            for s in range(terms):
+                sums[s, i] = term.sum()
+                term *= inverse
+        return [_pairwise_join(sums[s], length) for s in range(terms)]
 
     far = np.zeros(terms)
     for sums in _parallel(block, range(0, count, FAR_BLOCK)):
@@ -742,14 +858,15 @@ class _PhatCurve:
         even, odd = z.real.copy(), z.imag * self.omega
         del z
         square = self.omega ** 2
+        even_sums = _power_sums(even, square, (PHAT_TERMS + 1) // 2)
+        odd_sums = _power_sums(odd, square, PHAT_TERMS // 2)
+        del even, odd, square
         coefficients = np.empty(PHAT_TERMS)
         for s in range(0, PHAT_TERMS, 2):
             sign = -1.0 if s % 4 else 1.0
-            coefficients[s] = sign * even.sum() / math.factorial(s)
+            coefficients[s] = sign * even_sums[s // 2] / math.factorial(s)
             if s + 1 < PHAT_TERMS:
-                coefficients[s + 1] = -sign * odd.sum() / math.factorial(s + 1)
-            even *= square
-            odd *= square
+                coefficients[s + 1] = -sign * odd_sums[s // 2] / math.factorial(s + 1)
         derivative = coefficients[1:] * np.arange(1, PHAT_TERMS)
 
         def evaluate(phi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -826,12 +943,16 @@ def shift(x: np.ndarray, lag: float, cancelled: Callable[[], bool] | None = None
     i = np.arange(-whole - (frames - 1), length - whole)
     kernel = -np.where(i % 2, -1.0, 1.0) * math.sin(math.pi * phi) / (np.pi * (i - phi))
     size = _fast_length(frames + len(i) - 1)
-    kernel_spectrum = np.fft.rfft(kernel, size)
+    # The kernel's transform and the first channel's are both needed at once anyway, so they run side by side.
+    kernel_spectrum, first_spectrum = _parallel(lambda signal: np.fft.rfft(signal, size), (kernel, x[:, 0]))
     y = np.empty((length, channels))
     for channel in range(channels):  # one channel at a time, which bounds the memory the spectra take
         if cancelled and cancelled():
             raise Cancelled
-        product = np.fft.irfft(np.fft.rfft(x[:, channel], size) * kernel_spectrum, size)
+        spectrum = first_spectrum if channel == 0 else np.fft.rfft(x[:, channel], size)
+        first_spectrum = None
+        product = np.fft.irfft(spectrum * kernel_spectrum, size)
+        del spectrum
         y[:, channel] = product[frames - 1:frames - 1 + length]  # entry n + frames − 1 holds y[n]
     return y
 
