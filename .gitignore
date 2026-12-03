@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Test corpus, downloaded from the test-corpus-v1 release (see README.md)
+/tests/corpus/
