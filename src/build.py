@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import audio
+import drift
 import strings
 from graph import CROSS_CORRELATION, KEEP, LEFT, MID_SIDE, RIGHT, WHOLE_SAMPLE, Graph, Node
 
@@ -279,9 +280,11 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
                   match: bool) -> None:
         phat = node.choice("alignment") != CROSS_CORRELATION
-        subsample = node.choice("precision") != WHOLE_SAMPLE
+        correct_drift = node.is_on("drift")
+        subsample = correct_drift or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
-                          _align(source, reference, key, name, reference_name, phat, subsample, match),
+                          _align(source, reference, key, name, reference_name, phat, subsample, match,
+                                 correct_drift),
                           uses=(source, reference)))
 
     def require(node_id: int, output: int) -> tuple:
@@ -443,11 +446,17 @@ def _subtract(source: tuple, minus: tuple, key: tuple, name: str, minus_name: st
 
 
 def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
-           subsample: bool, match: bool):
+           subsample: bool, match: bool, correct_drift: bool):
     def action(ctx: Context) -> list:
+        x, b = ctx.store[source], ctx.store[reference]
         try:
-            lag, sign = audio.find_offset(ctx.store[source], ctx.store[reference], phat, ctx.cancelled, subsample)
-            y = audio.shift(ctx.store[source], lag, ctx.cancelled)
+            if correct_drift:
+                speed, lag, sign = drift.find_speed_and_offset(x, b, phat, ctx.cancelled)
+                y = drift.warp(x, speed, lag, ctx.cancelled)
+            else:
+                speed = 1.0
+                lag, sign = audio.find_offset(x, b, phat, ctx.cancelled, subsample)
+                y = audio.shift(x, lag, ctx.cancelled)
             if match and sign < 0:
                 y *= -1
         except MemoryError:
@@ -455,8 +464,13 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
         ctx.store[key] = y
         if sign == 0:
             return [(WARNING, strings.LOG_ALIGN_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
+        lines = []
+        if speed != 1:
+            text = strings.LOG_ALIGN_FASTER if speed > 1 else strings.LOG_ALIGN_SLOWER
+            lines.append((INFO, text.format(source=name, reference=reference_name, ppm=abs(speed - 1) * 1e6)))
         if lag == 0:
-            lines = [(INFO, strings.LOG_ALIGN_ALREADY.format(source=name, reference=reference_name))]
+            if speed == 1:
+                lines.append((INFO, strings.LOG_ALIGN_ALREADY.format(source=name, reference=reference_name)))
         else:
             count = abs(lag)
             if count == 1:
@@ -465,8 +479,11 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
                 samples = strings.LOG_ALIGN_SAMPLES.format(count=int(count))
             else:
                 samples = strings.LOG_ALIGN_SAMPLES.format(count=f"{count:.3f}")
-            moved = strings.LOG_ALIGN_LATER if lag > 0 else strings.LOG_ALIGN_EARLIER
-            lines = [(INFO, moved.format(source=name, samples=samples, ms=count * 1000 / audio.RATE))]
+            if speed == 1:
+                moved = strings.LOG_ALIGN_LATER if lag > 0 else strings.LOG_ALIGN_EARLIER
+            else:  # the lag is that of the source's pivot, its middle
+                moved = strings.LOG_ALIGN_MIDDLE_LATER if lag > 0 else strings.LOG_ALIGN_MIDDLE_EARLIER
+            lines.append((INFO, moved.format(source=name, samples=samples, ms=count * 1000 / audio.RATE)))
         if sign < 0:
             text = strings.LOG_ALIGN_INVERTED if match else strings.LOG_ALIGN_OPPOSITE
             lines.append((INFO, text.format(source=name, reference=reference_name)))

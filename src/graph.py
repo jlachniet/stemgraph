@@ -61,17 +61,23 @@ CHOICES = {
     ),
 }
 AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": GCC_PHAT}
+# Dropdowns whose Auto also stands for the default settings: the fields each hides while on Auto, and resets to
+# their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
+AUTO_HIDES = {"alignment": ("drift", "precision", "polarity")}
 
 # Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
 # stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
-TOGGLES = {"align": ("alignment", "precision")}
+TOGGLES = {"align": ("alignment", "drift", "precision"), "drift": ()}
+# The fields shown only while a checkbox is unchecked. A change of speed interpolates every sample, so with drift
+# correction the lag is always found to a fraction of a sample.
+UNCHECKED_SHOWS = {"drift": ("precision",)}
 
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
     "align": NodeType(
         strings.NODE_ALIGN, (strings.PORT_AUDIO, strings.PORT_REFERENCE), (strings.PORT_AUDIO,),
-        fields=("alignment", "precision", "polarity"),
+        fields=("alignment", "drift", "precision", "polarity"),
     ),
     "split_mid_side": NodeType(
         strings.NODE_SPLIT_CENTER_SIDE, (strings.PORT_AUDIO,), (strings.PORT_CENTER, strings.PORT_SIDE),
@@ -81,7 +87,7 @@ NODE_TYPES = {
     "mix": NodeType(strings.NODE_MIX, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), growing=True),
     "subtract": NodeType(
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO,),
-        fields=("align", "alignment", "precision"),
+        fields=("align", "alignment", "drift", "precision"),
     ),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
 }
@@ -105,18 +111,28 @@ class Node:
         return NODE_TYPES[self.type_key]
 
     def choice(self, name: str) -> str:
-        """The value of a dropdown field, with AUTO resolved to the choice it currently stands for."""
-        value = self.values.get(name, AUTO)
+        """The value of a dropdown field in effect, with AUTO resolved to the choice it currently stands for."""
+        value = self._in_effect(name)
         return AUTO_CHOICE[name] if value == AUTO and name in AUTO_CHOICE else value
 
     def is_on(self, name: str) -> bool:
-        """Whether a checkbox field is checked."""
-        return self.values.get(name, "") != OFF
+        """Whether a checkbox field is in effect checked."""
+        return self._in_effect(name) != OFF
+
+    def _in_effect(self, name: str) -> str:
+        """A field's value, or its default ("") while the node hides it."""
+        return self.values.get(name, "") if name in self.shown_fields() else ""
 
     def shown_fields(self) -> tuple[str, ...]:
-        """The fields the node shows: all of its type's, but those of an unchecked checkbox."""
-        hidden = {f for toggle in self.type.fields if toggle in TOGGLES and not self.is_on(toggle)
-                  for f in TOGGLES[toggle]}
+        """The fields the node shows: all of its type's, but those that a checkbox (see TOGGLES and UNCHECKED_SHOWS)
+        or a dropdown on Auto (see AUTO_HIDES) above them hides. A hidden field counts as its default."""
+        hidden = set()
+        for name in self.type.fields:
+            value = "" if name in hidden else self.values.get(name, "")
+            if name in TOGGLES:
+                hidden.update(TOGGLES[name] if value == OFF else UNCHECKED_SHOWS.get(name, ()))
+            elif name in AUTO_HIDES and value == AUTO:
+                hidden.update(AUTO_HIDES[name])
         return tuple(f for f in self.type.fields if f not in hidden)
 
 
@@ -160,6 +176,9 @@ class Graph:
         if name in TOGGLES and value not in ("", OFF):
             raise ValueError(f"{value!r} is not a checkbox value")
         node.values[name] = value
+        if value == AUTO and name in AUTO_HIDES:
+            for hidden in AUTO_HIDES[name]:
+                node.values.pop(hidden, None)
 
     def input_count(self, node_id: int) -> int:
         """How many inputs a node has: its type's, or for growing inputs, one per connection and an empty one for

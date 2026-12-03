@@ -6,6 +6,7 @@ import soundfile
 
 import audio
 import build
+import drift
 import strings
 from build import BuildProblems, export_name, make_plan
 from graph import Graph
@@ -230,8 +231,17 @@ def test_inverted_outputs_are_named_after_their_source(tmp_path):
     assert list(build.output_names(g).values()) == ["Song inverted", "Song center inverted", "Invert inverted"]
 
 
-def add_align(g: Graph, source: int | None, reference: int | None) -> int:
+def set_drift(g: Graph, node: int, drift: str) -> None:
+    if drift:
+        g.set_value(node, "alignment", "gcc_phat")
+    g.set_value(node, "drift", drift)
+
+
+def add_align(g: Graph, source: int | None, reference: int | None, drift="off") -> int:
+    """An Align node; clock drift correction is off unless asked for, so the lag-only tests stay exact. (Turning it
+    off takes GCC-PHAT by name: Auto stands for the default settings.)"""
     node = g.add_node("align", 250, 0)
+    set_drift(g, node.id, drift)
     if source is not None:
         g.connect(source, 0, node.id, 0)
     if reference is not None:
@@ -304,6 +314,64 @@ def test_align_with_nothing_in_common_leaves_the_audio_alone(tmp_path):
     assert (build.WARNING, "Stem has nothing in common with Silence, so it was left as it is.") in lines
 
 
+def drifted_copy(path, source, speed, lag) -> str:
+    """A file holding `source` played at `speed` about its pivot, then moved `lag` frames later."""
+    x = soundfile.read(source, dtype="float64")[0]
+    soundfile.write(path, drift.warp(x, speed, lag), 44100, subtype="DOUBLE")
+    return str(path)
+
+
+def test_align_corrects_clock_drift_by_default(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    stem = noise(tmp_path / "stem.wav", 3, frames=20000)
+    g = Graph()
+    mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0))
+    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, drift=""))
+    ok, _, lines = run(make_plan(g), out)
+    assert ok
+    # (warp cuts off the sinc tails past the file's end, so the copy isn't exact and the fit lands a hair away)
+    sped = [text for kind, text in lines if text.startswith("Sped Stem up by ")]
+    assert len(sped) == 1 and sped[0].endswith(" ppm to match the clock of Mix.")
+    assert abs(float(sped[0].split()[4]) - 250) < 0.01
+    moved = [text for kind, text in lines if text.startswith("Moved the middle of Stem later by ")]
+    assert len(moved) == 1 and abs(float(moved[0].split()[7]) - 300) < 1e-3
+    x = soundfile.read(stem, dtype="float64")[0]
+    expected = drift.warp(x, 1 + 2.5e-4, 300.0).astype(np.float32)
+    result = read(out / "Aligned.wav")
+    assert result.shape == expected.shape and np.allclose(result, expected, atol=1e-4)
+
+
+def test_correcting_clock_drift_ignores_whole_sample_precision(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    stem = noise(tmp_path / "stem.wav", 3, frames=20000)
+    g = Graph()
+    mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.5))
+    node = add_align(g, add_input(g, "Stem", stem), mix, drift="")
+    g.set_value(node, "precision", "whole_sample")  # hidden while drift is corrected
+    add_output(g, "Aligned", node)
+    ok, _, lines = run(make_plan(g), out)
+    moved = [text for kind, text in lines if text.startswith("Moved the middle of Stem later by ")]
+    assert ok and len(moved) == 1 and abs(float(moved[0].split()[7]) - 300.5) < 1e-2
+
+
+def test_subtract_corrects_clock_drift_by_default(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1, frames=20000), dtype="float64")[0]
+    instrumental = noise(tmp_path / "instrumental.wav", 2, frames=20000)
+    master = noise(tmp_path / "master.wav", 0, data=vocals + soundfile.read(instrumental, dtype="float64")[0])
+    late = drifted_copy(tmp_path / "late.wav", instrumental, 1 - 3e-4, 50.0)
+    g = Graph()
+    add_output(g, "Vocals", add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
+                                         drift=""))
+    ok, _, lines = run(make_plan(g), out)
+    assert ok and any(text.startswith("Sped Instrumental up by ") for _, text in lines)
+    result = read(out / "Vocals.wav")
+    assert np.allclose(result[1000:len(vocals) - 1000], vocals[1000:-1000], atol=0.01)
+
+
 def test_aligned_outputs_are_named_after_their_audio(tmp_path):
     g = Graph()
     stem = add_input(g, "Vocals", tone(tmp_path / "vocals.wav"))
@@ -317,8 +385,9 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     assert problems(g) == ["The reference input of Align has nothing connected to it."]
 
 
-def add_subtract(g: Graph, source: int | None, minus: int | None, align="") -> int:
+def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off") -> int:
     node = g.add_node("subtract", 250, 0)
+    set_drift(g, node.id, drift)
     if source is not None:
         g.connect(source, 0, node.id, 0)
     if minus is not None:
@@ -333,7 +402,7 @@ def noise(path, seed, frames=4410, data=None) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize("alignment", ["", "cross_correlation"])
+@pytest.mark.parametrize("alignment", ["gcc_phat", "cross_correlation"])
 def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignment):
     out = tmp_path / "out"
     out.mkdir()
@@ -359,7 +428,7 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignmen
     assert np.allclose(result[:len(vocals)], vocals, atol=0.01) and np.abs(result[len(vocals):]).max() < 0.01
 
 
-@pytest.mark.parametrize("alignment", ["", "cross_correlation"])
+@pytest.mark.parametrize("alignment", ["gcc_phat", "cross_correlation"])
 def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, alignment):
     out = tmp_path / "out"
     out.mkdir()

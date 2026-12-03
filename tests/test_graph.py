@@ -137,6 +137,14 @@ def test_align_has_audio_and_reference_inputs_and_two_choices():
     assert align.choice("alignment") == "gcc_phat"  # Auto
     assert align.choice("precision") == ""  # Sub-sample
     assert align.choice("polarity") == ""  # Match: a plain choice, not Auto
+    assert align.is_on("drift")  # Correct clock drift: checked unless unchecked
+    assert align.shown_fields() == ("alignment",)  # Auto stands for the default settings too
+    graph.set_value(align.id, "alignment", "gcc_phat")
+    assert align.shown_fields() == ("alignment", "drift", "polarity")  # Precision only matters without drift
+    graph.set_value(align.id, "drift", "off")
+    assert not align.is_on("drift") and align.shown_fields() == ("alignment", "drift", "precision", "polarity")
+    with pytest.raises(ValueError):
+        graph.set_value(align.id, "drift", "yes")
     graph.set_value(align.id, "precision", "whole_sample")
     assert align.choice("precision") == "whole_sample"
     with pytest.raises(ValueError):
@@ -144,19 +152,39 @@ def test_align_has_audio_and_reference_inputs_and_two_choices():
     graph.set_value(align.id, "alignment", "cross_correlation")
     assert align.choice("alignment") == "cross_correlation"
     graph.set_value(align.id, "polarity", "keep")
+    assert align.choice("polarity") == "keep" and align.choice("precision") == "whole_sample"
     with pytest.raises(ValueError):
         graph.set_value(align.id, "alignment", "mid_side")  # the split's choices aren't the align's
     with pytest.raises(ValueError):
         graph.set_value(align.id, "polarity", "flip")
 
 
+def test_choosing_auto_resets_and_hides_the_alignment_settings():
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    graph.set_value(align.id, "alignment", "cross_correlation")
+    graph.set_value(align.id, "drift", "off")
+    graph.set_value(align.id, "precision", "whole_sample")
+    graph.set_value(align.id, "polarity", "keep")
+    graph.set_value(align.id, "alignment", "")
+    assert align.values == {"alignment": ""} and align.shown_fields() == ("alignment",)
+    graph.set_value(align.id, "alignment", "gcc_phat")  # shows the settings Auto was using
+    assert align.shown_fields() == ("alignment", "drift", "polarity") and align.is_on("drift")
+    align.values.update(alignment="", polarity="keep")  # a hidden value isn't in effect
+    assert align.choice("polarity") == "" and align.shown_fields() == ("alignment",)
+
+
 def test_subtract_aligns_first_unless_unchecked_which_hides_the_algorithm():
     graph = Graph()
     subtract = graph.add_node("subtract", 0, 0)
     assert subtract.type.inputs == ("audio", "minus") and subtract.type.outputs == ("audio",)
-    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment", "precision")
+    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment")
     assert subtract.choice("alignment") == "gcc_phat"  # the same choices as an Align
-    assert subtract.choice("precision") == ""
+    assert subtract.choice("precision") == "" and subtract.is_on("drift")
+    graph.set_value(subtract.id, "alignment", "gcc_phat")
+    assert subtract.shown_fields() == ("align", "alignment", "drift")
+    graph.set_value(subtract.id, "drift", "off")
+    assert not subtract.is_on("drift") and subtract.shown_fields() == ("align", "alignment", "drift", "precision")
     graph.set_value(subtract.id, "align", "off")
     assert not subtract.is_on("align") and subtract.shown_fields() == ("align",)
     graph.set_value(subtract.id, "align", "")

@@ -179,22 +179,25 @@ def test_invert_channels_is_a_dropdown_defaulting_to_both(view):
     assert graph.nodes[invert.id].values["channels"] == "right"
 
 
-def test_unchecking_align_first_hides_the_algorithm_and_precision_and_moves_the_ports_up(view):
+def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_ports_up(view):
     graph = Graph()
     song = graph.add_node("input", 0, 0)
     subtract = graph.add_node("subtract", 240, 0)
+    graph.set_value(subtract.id, "alignment", "gcc_phat")
     graph.connect(song.id, 0, subtract.id, 0)
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[subtract.id]
-    check, algorithm, precision = item.fields
+    check, algorithm, drift = item.fields  # Precision is hidden while drift is corrected
     assert isinstance(check.widget(), CheckField) and check.widget().isChecked()
+    assert isinstance(drift.widget(), CheckField) and drift.widget().isChecked()
+    assert drift.widget().text() == "Correct clock drift"
     height, port_y = item.rect.height(), item.inputs[0].y()
     wire = scene.wire_items[Connection(song.id, 0, subtract.id, 0)]
 
     click(view, check.mapToScene(check.widget().rect().center()))  # on the label, not just the box
     assert graph.nodes[subtract.id].values["align"] == "off" and not check.widget().isChecked()
-    assert item.fields == [check] and not algorithm.isVisible() and not precision.isVisible()
+    assert item.fields == [check] and not algorithm.isVisible() and not drift.isVisible()
     assert item.rect.height() == height - 2 * GRID and item.inputs[0].y() == port_y - 2 * GRID
     assert wire.path().pointAtPercent(1) == wire.mapFromScene(item.inputs[0].scenePos())
     assert scene.fields_in_order()[-1] is check  # Tab skips the hidden fields
@@ -204,13 +207,55 @@ def test_unchecking_align_first_hides_the_algorithm_and_precision_and_moves_the_
     assert len(item.fields) == 3 and item.rect.height() == height and item.fields[0].widget().isChecked()
 
 
+def test_unchecking_drift_shows_precision_below_it(view):
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    graph.set_value(align.id, "alignment", "gcc_phat")
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    item = scene.node_items[align.id]
+    algorithm, drift, polarity = item.fields
+    height, drift_y = item.rect.height(), drift.y()
+
+    click(view, drift.mapToScene(drift.widget().rect().center()))
+    assert graph.nodes[align.id].values["drift"] == "off"
+    assert len(item.fields) == 4 and item.fields[1] is drift and drift.y() == drift_y  # the box stays put
+    assert isinstance(item.fields[2].widget(), ChoiceField) and item.rect.height() == height + GRID
+
+
+def test_alignment_settings_show_once_an_algorithm_is_chosen_by_name(view):
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    item = scene.node_items[align.id]
+    (proxy,) = item.fields  # Auto stands for the default settings too
+    field = proxy.widget()
+    # The opened list says Auto is the default settings, and a separator sets it apart from the others.
+    assert [field.itemText(i) for i in range(field.count())] == [
+        "Auto (GCC-PHAT, defaults)", "", "GCC-PHAT", "Correlation"]
+    assert field.currentData(ChoiceField.SHORT_LABEL_ROLE) == "Auto"
+    height = item.rect.height()
+
+    field.setCurrentIndex(field.findData("gcc_phat"))
+    assert len(item.fields) == 3 and item.rect.height() == height + 2 * GRID
+    drift = item.fields[1].widget()
+    drift.setChecked(False)
+    assert graph.nodes[align.id].values["drift"] == "off" and len(item.fields) == 4
+
+    field.setCurrentIndex(field.findData(""))  # resets the settings, which choosing GCC-PHAT shows again
+    assert graph.nodes[align.id].values == {"alignment": ""} and item.fields == [proxy]
+    field.setCurrentIndex(field.findData("gcc_phat"))
+    assert drift.isChecked() and len(item.fields) == 3
+
+
 @pytest.mark.parametrize("key", NODE_TYPES)
 def test_every_node_has_a_body_fitting_its_rows(view, key):
     graph = Graph()
     node = graph.add_node(key, 0, 0)
     view.set_graph(graph, ViewState())
     item = view.scene().node_items[node.id]
-    rows = 1 + len(node.type.fields) + max(graph.input_count(node.id), len(node.type.outputs))
+    rows = 1 + len(node.shown_fields()) + max(graph.input_count(node.id), len(node.type.outputs))
     assert item.rect == QRectF(0, 0, item.rect.width(), rows * GRID) and item.rect.width() > 0
 
 

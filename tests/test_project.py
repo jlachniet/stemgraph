@@ -182,8 +182,13 @@ def test_align_choices_round_trip_and_defaults_are_not_saved():
     assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
     graph.set_value(align.id, "alignment", "cross_correlation")
     graph.set_value(align.id, "polarity", "keep")
+    graph.set_value(align.id, "drift", "")  # checked: not saved
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
     assert loaded.nodes[align.id].values == {"alignment": "cross_correlation", "polarity": "keep"}
+    assert loaded.nodes[align.id].is_on("drift")
+    graph.set_value(align.id, "drift", "off")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[align.id].values["drift"] == "off" and not loaded.nodes[align.id].is_on("drift")
 
 
 def test_subtract_align_first_round_trips_and_checked_is_not_saved():
@@ -194,6 +199,15 @@ def test_subtract_align_first_round_trips_and_checked_is_not_saved():
     graph.set_value(subtract.id, "align", "off")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
     assert loaded.nodes[subtract.id].values == {"align": "off"}
+
+
+def test_auto_with_settings_of_its_own_loads_as_the_choice_it_stood_for():
+    node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"polarity": "keep"}}  # from before Auto hid it
+    loaded, _ = loads(project_text(nodes=[node]), ".")
+    assert loaded.nodes[1].values == {"alignment": "gcc_phat", "polarity": "keep"}
+    node["values"] = {"alignment": "", "drift": ""}  # nothing of its own
+    loaded, _ = loads(project_text(nodes=[node]), ".")
+    assert loaded.nodes[1].choice("alignment") == "gcc_phat" and loaded.nodes[1].values.get("alignment", "") == ""
 
 
 def test_rejects_unknown_alignment():

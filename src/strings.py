@@ -29,6 +29,8 @@ ALGORITHM_AUTO = "Auto"
 ALGORITHM_PAULUS_TORCOLI = "Paulus–Torcoli"
 ALGORITHM_MID_SIDE = "Mid/side"
 AUTO_LIST_LABEL = "Auto ({choice})"  # Auto in an opened dropdown, naming what it currently stands for
+AUTO_SETTINGS_LIST_LABEL = "Auto ({choice}, defaults)"  # the same for an Auto that hides the settings below
+AUTO_SETTINGS_TIP = "Uses the recommended settings. Choose an algorithm by name to change them."
 ALGORITHM_PAULUS_TORCOLI_TIP = "Side output is stereo"
 ALGORITHM_MID_SIDE_TIP = "Side output is mono, inverted on the right"
 CHANNELS_CAPTION = "Channels:"
@@ -54,6 +56,8 @@ POLARITY_MATCH_TIP = "Matches the polarity of the reference"
 POLARITY_KEEP_TIP = "Keeps the polarity as is"
 ALIGN_FIRST = "Align first"  # a Subtract's checkbox
 ALIGN_FIRST_TIP = "Align the audio before subtracting"
+DRIFT = "Correct clock drift"  # an Align's or a Subtract's checkbox
+DRIFT_TIP = "Also find a speed difference of up to 0.1%, as between two recorders' clocks"
 ADD_INPUT = "Add input"  # the empty input below a Mix's connected ones
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
@@ -139,6 +143,9 @@ THIRD_PARTY_PAPERS = [
     'Deterministic global optimization from L. Breiman and A. Cutler, "{breiman_cutler}A deterministic algorithm for '
     'global optimization{end}," Mathematical Programming, vol. 58, no. 1-3, pp. 179-199, Jan. 1993, '
     "doi: 10.1007/BF01581266.",
+    'Estimation of time delay and Doppler stretch from Qu Jin, Kon Max Wong and Zhi-Quan Luo, "{jin_wong_luo}The '
+    'estimation of time delay and Doppler stretch of wideband signals{end}," IEEE Transactions on Signal Processing, '
+    "vol. 43, no. 4, pp. 904-916, Apr. 1995, doi: 10.1109/78.376843.",
     'Generalized correlation with the phase transform (PHAT) from C. Knapp and G. Carter, "{knapp_carter}The '
     'generalized correlation method for estimation of time delay{end}," IEEE Transactions on Acoustics, Speech, '
     "and Signal Processing, vol. 24, no. 4, pp. 320-327, Aug. 1976, doi: 10.1109/TASSP.1976.1162830.",
@@ -234,6 +241,10 @@ LOG_PEAK = "{file} peaks at +{db:.1f} dBFS."
 LOG_ALIGN_LATER = "Moved {source} later by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_EARLIER = "Moved {source} earlier by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_ALREADY = "{source} already lines up with {reference}."
+LOG_ALIGN_FASTER = "Sped {source} up by {ppm:.3f} ppm to match the clock of {reference}."
+LOG_ALIGN_SLOWER = "Slowed {source} down by {ppm:.3f} ppm to match the clock of {reference}."
+LOG_ALIGN_MIDDLE_LATER = "Moved the middle of {source} later by {samples} ({ms:.3f} ms)."
+LOG_ALIGN_MIDDLE_EARLIER = "Moved the middle of {source} earlier by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_ONE_SAMPLE = "1 sample"
 LOG_ALIGN_SAMPLES = "{count} samples"
 LOG_ALIGN_INVERTED = "Inverted {source} to match the polarity of {reference}."

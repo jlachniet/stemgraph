@@ -66,6 +66,7 @@ import strings
 from graph import (
     AUTO,
     AUTO_CHOICE,
+    AUTO_HIDES,
     CHOICES,
     GRID,
     NODE_TYPES,
@@ -452,7 +453,10 @@ FIELD_CAPTIONS = {
     "precision": strings.PRECISION_CAPTION,
     "polarity": strings.POLARITY_CAPTION,
 }
-TOGGLE_LABELS = {"align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP)}  # checkbox fields: label, hover text
+TOGGLE_LABELS = {  # checkbox fields: label, hover text
+    "align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP),
+    "drift": (strings.DRIFT, strings.DRIFT_TIP),
+}
 CHECK_BOX_SIZE = GRID - 8
 OPEN_POPUP_Z = 10  # stacking level of a node with an open dropdown, and of that dropdown's field
 
@@ -472,6 +476,9 @@ class ChoiceField(QComboBox):
     def showPopup(self) -> None:
         self._lift(OPEN_POPUP_Z)
         super().showPopup()
+        # The whole list fits, but Qt may scroll it towards the current item anyway, out of reach of a list with no
+        # scroll bar (see _choice_field).
+        self.view().scrollToTop()
 
     def hidePopup(self) -> None:
         super().hidePopup()
@@ -570,8 +577,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self.set_inputs(input_count)
 
     def _place_fields(self) -> None:
-        """Rows, one grid cell each: title, then one per shown field, then the ports. The fields of an unchecked
-        checkbox are hidden."""
+        """Rows, one grid cell each: title, then one per shown field (see Node.shown_fields), then the ports."""
         shown = self.node.shown_fields()
         self.fields: list[QGraphicsProxyWidget] = []  # the shown ones, top to bottom
         for name, proxy in self.field_items.items():
@@ -580,6 +586,18 @@ class NodeItem(ShiftSelects, QGraphicsItem):
                 proxy.setPos(proxy.x(), GRID * (1 + shown.index(name)) + 2)
                 self.fields.append(proxy)
         self.first_port_row = 1 + len(shown)
+
+    def show_values(self) -> None:
+        """Show the dropdowns' and checkboxes' values as stored, after the graph changed some (see AUTO_HIDES)."""
+        for name, proxy in self.field_items.items():
+            widget = proxy.widget()
+            if name in CHOICES or name in TOGGLES:
+                widget.blockSignals(True)
+                if name in CHOICES:
+                    widget.setCurrentIndex(max(widget.findData(self.node.values.get(name, "")), 0))
+                else:
+                    widget.setChecked(self.node.values.get(name, "") != OFF)
+                widget.blockSignals(False)
 
     def update_layout(self) -> None:
         """Show the fields that should be shown now, moving the ports below them and resizing the node."""
@@ -647,15 +665,23 @@ class NodeItem(ShiftSelects, QGraphicsItem):
     def _choice_field(self, name: str) -> QWidget:
         field = ChoiceField()
         labels = {value: label for value, label, _ in CHOICES[name]}
+        settings = name in AUTO_HIDES  # Auto hides the settings below
         for value, label, tip in CHOICES[name]:
             if value == AUTO and name in AUTO_CHOICE:
-                field.addItem(strings.AUTO_LIST_LABEL.format(choice=labels[AUTO_CHOICE[name]]), value)
-                field.setItemData(field.count() - 1, label, ChoiceField.SHORT_LABEL_ROLE)
+                text = strings.AUTO_SETTINGS_LIST_LABEL if settings else strings.AUTO_LIST_LABEL
+                field.addItem(text.format(choice=labels[AUTO_CHOICE[name]]), value)
+                tip = strings.AUTO_SETTINGS_TIP if settings else tip
             else:
                 field.addItem(label, value)
+            if field.itemText(field.count() - 1) != label:
+                field.setItemData(field.count() - 1, label, ChoiceField.SHORT_LABEL_ROLE)
             field.setItemData(field.count() - 1, tip, Qt.ToolTipRole)
+            if value == AUTO and settings:
+                field.insertSeparator(field.count())
+                # Qt sizes a list with a separator a pixel short of its rows, which shows a needless scroll bar.
+                field.view().setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         # The opened list may be wider than the box, so longer list labels aren't cut off.
-        field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + 2 * GRID)
+        field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + GRID // 2)
         field.setCurrentIndex(max(field.findData(self.node.values.get(name, "")), 0))
         field.currentIndexChanged.connect(
             lambda index: self.scene().set_value(self.node.id, name, field.itemData(index))
@@ -666,7 +692,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         label, tip = TOGGLE_LABELS[name]
         field = CheckField(label)
         field.setToolTip(tip)
-        field.setChecked(self.node.is_on(name))
+        field.setChecked(self.node.values.get(name, "") != OFF)  # as stored, even while hidden
         field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, "" if checked else OFF))
         return field
 
@@ -974,7 +1000,8 @@ class EditorScene(QGraphicsScene):
 
     def set_value(self, node_id: int, name: str, value: str) -> None:
         self.graph.set_value(node_id, name, value)
-        if name in TOGGLES:  # it shows or hides other fields
+        if name in TOGGLES or name in AUTO_HIDES:  # it shows or hides other fields, and Auto resets them
+            self.node_items[node_id].show_values()
             self.node_items[node_id].update_layout()
             self._update_wires(node_id)
             self.nodes_changed.emit()

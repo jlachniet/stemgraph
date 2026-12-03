@@ -39,7 +39,7 @@ ALIGN_ROUNDS = 60    # and halves them at most this often, which is past float64
 PHAT_TERMS = 26      # Taylor terms of a GCC-PHAT local model; the rest is below (π/2)**26/26! ≈ 3e-22, relative
 SINC_TERMS = 15      # Taylor terms of sinc near 0; the rest is below (π/2)**30/31! ≈ 1e-28
 FAR_BLOCK = 1 << 20  # lags per block when a cross-correlation local model sums its far terms
-# FFT rounding, relative to the size of what's transformed, per log2 of the transform length: a generous bound.
+
 ROUNDING = 64 * np.finfo(np.float64).eps
 
 WAVE_FORMAT_IEEE_FLOAT = 3
@@ -384,6 +384,13 @@ def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Cal
 
     Raises Cancelled if `cancelled` returns True while it runs.
     """
+    lag, value = best_lag(x, reference, phat, cancelled, subsample)
+    return lag, (value > 0) - (value < 0)
+
+
+def best_lag(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callable[[], bool] | None = None,
+             subsample: bool = True) -> tuple[float, float]:
+    """(lag, r there): find_offset's lag and the correlation there, rather than only its sign."""
     frames, reference_frames = len(x), len(reference)
     full = frames + reference_frames - 1
     size = full if phat else _fast_length(full)
@@ -393,7 +400,7 @@ def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Cal
             raise Cancelled
         spectrum += np.fft.rfft(reference[:, channel], size) * np.conj(np.fft.rfft(x[:, channel], size))
     if not spectrum.any():
-        return 0, 0
+        return 0, 0.0
     if phat:
         magnitude = np.abs(spectrum)
         spectrum = np.divide(spectrum, magnitude, out=np.zeros_like(spectrum), where=magnitude > 0)
@@ -406,18 +413,19 @@ def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Cal
     magnitudes = np.abs(values)
     peak = magnitudes.max()
     if not peak > 0:
-        return 0, 0
+        return 0, 0.0
     first = -(frames - 1)
     if not subsample:
         lag = min(first + np.flatnonzero(magnitudes == peak), key=lambda d: (abs(d), -d))
-        return float(lag), 1 if values[lag - first] > 0 else -1
+        return float(lag), float(values[lag - first])
     if phat:
         curve = _PhatCurve(spectrum, size, first, len(values))
     else:
         del spectrum
-        curve = _SincCurve(values, first, x, reference, cancelled)
-    lag, value = _global_maximum(values, first, curve, cancelled)
-    return lag, 1 if value > 0 else -1
+        energies = float(np.sum(x * x)) * float(np.sum(reference * reference))
+        curvature = float(_slope_norms(x, cancelled) @ _slope_norms(reference, cancelled))
+        curve = _SincCurve(values, first, curvature, energies, cancelled)
+    return _global_maximum(values, first, curve, cancelled)
 
 
 def _global_maximum(values: np.ndarray, first: int, curve, cancelled) -> tuple[float, float]:
@@ -549,15 +557,15 @@ def _envelope(u, v, ru, rv, slope_u, slope_v, curvature) -> np.ndarray:
 class _SincCurve:
     """Plain cross-correlation between whole lags: r(τ) = Σ_D r[D]·sinc(τ − D)."""
 
-    def __init__(self, values: np.ndarray, first: int, x: np.ndarray, reference: np.ndarray, cancelled):
+    def __init__(self, values: np.ndarray, first: int, curvature: float, energies: float, cancelled):
+        """`curvature` ≥ |r″| everywhere; `energies` is the product of the two signals' energies, which bounds r²."""
         self.values, self.first, self.cancelled = values, first, cancelled
         count = len(values)
         self.size = _fast_length(2 * count - 1)  # circular convolutions of this length don't wrap for any lag
         self.spectrum = None
-        energies = float(np.sum(x * x)) * float(np.sum(reference * reference))
         scale = max(math.sqrt(float(values @ values)), math.sqrt(energies))
         self.error = ROUNDING * math.log2(self.size) * scale
-        self.curvature = float(_slope_norms(x, cancelled) @ _slope_norms(reference, cancelled))
+        self.curvature = curvature
 
     def grid(self, numerator: int, denominator: int) -> np.ndarray:
         """r(D + φ) for every cell D, with φ = numerator/denominator in (0, 1), as one circular convolution of r

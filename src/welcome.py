@@ -55,6 +55,7 @@ THIRD_PARTY_URLS = {
     "radix_icons": "https://github.com/radix-ui/icons",
     "radix_colors": "https://www.radix-ui.com/colors",
     "breiman_cutler": "https://doi.org/10.1007/BF01581266",
+    "jin_wong_luo": "https://doi.org/10.1109/78.376843",
     "knapp_carter": "https://doi.org/10.1109/TASSP.1976.1162830",
     "paulus_torcoli": "https://arxiv.org/abs/2206.02125",
 }

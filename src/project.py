@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import dataclass
 
 import strings
-from graph import NODE_TYPES, Graph
+from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, Graph
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
@@ -161,7 +161,13 @@ def loads(text: str, project_path: str) -> tuple[Graph, ViewState]:
         if node_id < 1 or node_id in graph.nodes:
             raise ProjectError(strings.INVALID_NODE)
         node = graph.add_node(type_key, _int(entry.get("x")), _int(entry.get("y")), node_id=node_id)
-        for name, value in _dict(entry.get("values", {})).items():
+        values = _dict(entry.get("values", {}))
+        # Older files may pair Auto with settings of their own, which Auto now resets: name the choice it stood
+        # for, which keeps them.
+        for name, hides in AUTO_HIDES.items():
+            if name in node.type.fields and values.get(name, AUTO) == AUTO and any(values.get(f) for f in hides):
+                values = {**values, name: AUTO_CHOICE[name]}
+        for name, value in values.items():
             if name not in node.type.fields or not isinstance(value, str):
                 raise ProjectError(strings.INVALID_NODE)
             try:
