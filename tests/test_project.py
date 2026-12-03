@@ -153,6 +153,33 @@ def test_ignores_unknown_keys():
     loads(project_text(future_feature={"a": 1}), "p.sgp")
 
 
+def test_settings_round_trip_and_defaults_are_not_saved():
+    graph = Graph()
+    graph.set_setting("resampling", "exact")
+    graph.set_setting("rate", "96000")
+    data = json.loads(dumps(graph, ViewState(), "."))
+    assert data["settings"] == {"rate": "96000", "resampling": "exact"}
+    loaded, _ = loads(json.dumps(data), ".")
+    assert loaded.setting("resampling") == "exact" and loaded.setting("rate") == "96000"
+
+    graph.set_setting("resampling", "")
+    graph.set_setting("rate", "")
+    assert "settings" not in json.loads(dumps(graph, ViewState(), "."))
+    assert snapshot(graph) == snapshot(Graph())
+
+
+def test_project_without_settings_uses_the_defaults():
+    graph, _ = loads(project_text(), "p.sgp")
+    assert graph.setting("resampling") == "" and graph.setting("rate") == ""
+
+
+@pytest.mark.parametrize("settings", [[], {"resampling": "best"}, {"resampling": 1}, {"dither": ""},
+                                      {"rate": "22050"}, {"rate": 48000}])
+def test_rejects_invalid_settings(settings):
+    with pytest.raises(ProjectError):
+        loads(project_text(settings=settings), "p.sgp")
+
+
 def test_algorithm_round_trips_and_auto_is_not_saved():
     graph = Graph()
     split = graph.add_node("split_mid_side", 0, 0)

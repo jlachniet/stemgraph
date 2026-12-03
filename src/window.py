@@ -33,7 +33,7 @@ from editor import (
 from graph import Graph
 from progress import ProgressDialog
 from project import EXTENSION, ProjectError, ViewState, load, save, snapshot
-from welcome import AboutPanel, StartPanel
+from welcome import AboutPanel, Panel, ProjectSettingsPanel, StartPanel
 
 PROJECT_FILTER = strings.PROJECT_FILTER.format(extension=EXTENSION)
 OPEN_FILTER = PROJECT_FILTER + ";;" + strings.ALL_FILES_FILTER  # loading checks the contents, so any file will do
@@ -128,7 +128,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self) -> None:
         super().__init__()
-        self.panel: StartPanel | AboutPanel | None = None  # the start or About panel, while one is open
+        self.panel: Panel | None = None  # the start, About or Project Settings panel, while one is open
         self.path: str | None = None  # the open project file; None while untitled
         self.view = EditorView(Graph())
         self.view.scene_replaced.connect(self._watch_scene)
@@ -154,6 +154,7 @@ class MainWindow(QMainWindow):
         self._action(menu, strings.MENU_SAVE, "Ctrl+S", self.save)
         self._action(menu, strings.MENU_SAVE_AS, "Ctrl+Shift+S", self.save_as)
         menu.addSeparator()
+        self._action(menu, strings.MENU_PROJECT_SETTINGS, "Ctrl+,", self.show_project_settings)
         self.build_action = self._action(menu, strings.MENU_BUILD_ACTION, "Ctrl+B", self.build)
         menu.addSeparator()
         self._action(menu, strings.MENU_EXIT, "Ctrl+Q", self.close)
@@ -293,7 +294,7 @@ class MainWindow(QMainWindow):
         else:
             event.ignore()
 
-    # --- Start and About panels ---
+    # --- Start, About and Project Settings panels ---
 
     def show_start(self) -> None:
         """Show the start panel: New, Open… and the recent projects. Closed once a project is started or opened."""
@@ -302,7 +303,10 @@ class MainWindow(QMainWindow):
     def show_about(self) -> None:
         self._open_panel(AboutPanel(self))
 
-    def _open_panel(self, panel: StartPanel | AboutPanel) -> None:
+    def show_project_settings(self) -> None:
+        self._open_panel(ProjectSettingsPanel(self))
+
+    def _open_panel(self, panel: Panel) -> None:
         self._close_panel()
         self.panel = panel
         panel.closed.connect(lambda: self._forget_panel(panel))

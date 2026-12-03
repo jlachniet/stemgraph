@@ -1,6 +1,8 @@
-"""Audio processing: reading files, exact resampling, the mid/side splits, alignment and writing WAVs. No Qt.
+"""Audio processing: reading files, resampling (exact or by soxr), the mid/side splits, alignment and writing WAVs.
+No Qt.
 
-Audio is handled as float64 arrays of shape (frames, 2) at RATE. It is rounded to float32 only once, when written.
+Audio is handled as float64 arrays of shape (frames, 2) at the project's sample rate (RATE unless the project chooses
+another; see graph.SETTINGS). It is rounded to float32 only once, when written.
 """
 
 import math
@@ -13,10 +15,11 @@ from pathlib import Path
 
 import numpy as np
 import soundfile
+import soxr
 
 import strings
 
-RATE = 44100
+RATE = 44100  # the default project sample rate
 CHANNELS = 2
 
 # Resampling: input samples within NEAR of an output time are summed directly; the rest through TERMS terms of a
@@ -25,14 +28,14 @@ NEAR = 32
 TERMS = 12
 NEAR_BLOCK = 8192  # output frames per block of the direct sum
 
-# Center extraction, with the settings of Paulus & Torcoli (EUSIPCO 2022): 1024-sample sine windows at 50% overlap,
-# zero-padded 2×; covariances averaged over 5 frames and the resulting gains over 3.
+# Center extraction, with the settings of Paulus & Torcoli (EUSIPCO 2022): 1024-sample sine windows at 48 kHz (see
+# _split_frame for other rates) at 50% overlap, zero-padded 2×; covariances averaged over 5 frames and the resulting
+# gains over 3.
 FRAME = 1024
-HOP = FRAME // 2
-FFT_SIZE = 2 * FRAME
+SPLIT_RATE = 48000  # the rate FRAME is for
 COVARIANCE_FRAMES = 5
 GAIN_FRAMES = 3
-SPLIT_BLOCK = 512  # frames per block, which bounds the memory the spectra take
+SPLIT_BLOCK = 512  # STFT frames of FRAME samples per block, which bounds the memory the spectra take
 
 # Sub-sample alignment (see find_offset).
 ALIGN_CELLS = 8      # grid passes go on while more one-sample cells than this could still hold the maximum
@@ -312,6 +315,39 @@ def resample(x: np.ndarray, rate_in: int, rate_out: int, cancelled: Callable[[],
     return np.ascontiguousarray(y)
 
 
+SOXR_QUALITIES = ("VHQ", "HQ", "MQ", "LQ", "QQ")  # soxr's presets, best first
+
+
+def resample_soxr(x: np.ndarray, rate_in: int, rate_out: int, quality: str,
+                  cancelled: Callable[[], bool] | None = None) -> np.ndarray:
+    """Resample (frames × channels) audio with soxr (libsoxr), at one of SOXR_QUALITIES: much faster than
+    `resample`, but not exact.
+
+    soxr's filters are linear-phase, so nothing moves in time, but they roll off before the lower Nyquist frequency
+    rather than at it. Against `resample`, 96 kHz music taken to 44.1 kHz differs by about −145 dB (VHQ),
+    −127 dB (HQ) or −78 dB (MQ) of its energy below 16 kHz, and LQ and QQ by more; at every preset the top kHz
+    below Nyquist, which soxr leaves out, differs by about −55 dB.
+
+    The output has exactly as many frames as `resample` gives (see resampled_length). soxr rounds its length to
+    the nearest frame rather than up, so the input is padded with silence first, as `resample` counts samples
+    outside the file. Raises Cancelled if `cancelled` returns True before or after the conversion, which can't be
+    stopped part way (it takes about a second for a long song).
+    """
+    if quality not in SOXR_QUALITIES:
+        raise ValueError(f"unknown soxr quality {quality!r}")
+    if rate_in == rate_out:
+        return x.copy()
+    if cancelled and cancelled():
+        raise Cancelled
+    frames, channels = x.shape
+    padded = np.zeros((frames + math.ceil(2 * rate_in / rate_out), channels))
+    padded[:frames] = x
+    y = soxr.resample(padded, rate_in, rate_out, quality)
+    if cancelled and cancelled():
+        raise Cancelled
+    return np.ascontiguousarray(y[:resampled_length(frames, rate_in, rate_out)], dtype=np.float64)
+
+
 # --- Processing ---
 
 def invert(x: np.ndarray, channels: tuple[int, ...]) -> np.ndarray:
@@ -361,7 +397,15 @@ def _centered_mean(values: np.ndarray, first: int, total: int, radius: int, star
     return total_values / counts[:, None]
 
 
-def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = None) -> tuple[np.ndarray, np.ndarray]:
+def _split_frame(rate: int) -> int:
+    """The window length of the center extraction at `rate`: FRAME scaled by the power of two nearest
+    rate/SPLIT_RATE, so that a window lasts about as long as the paper's. That's FRAME at 44.1 and 48 kHz, twice it
+    at 88.2 and 96 kHz, and four times it at 176.4 and 192 kHz."""
+    return FRAME * 2 ** max(0, round(math.log2(rate / SPLIT_RATE)))
+
+
+def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = None,
+                         rate: int = RATE) -> tuple[np.ndarray, np.ndarray]:
     """Split stereo audio into mid, the center-panned part (C, C), and side, the stereo rest (L − C, R − C).
 
     Each STFT bin is modelled as L = l + c and R = r + c with l, r and c uncorrelated, and c is given its
@@ -376,7 +420,8 @@ def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = N
     Center-Channel Extraction", EUSIPCO 2022 (arXiv:2206.02125), section III.
 
     Settings are the paper's, which it used at 48 kHz: 1024-sample sine windows, hop 512, 2× zero padding,
-    covariances averaged over 5 frames. The paper smooths its primary/ambient matrices over 3 frames; here the
+    covariances averaged over 5 frames. At `rate`, the audio's sample rate, the windows are scaled to last about as
+    long (see _split_frame). The paper smooths its primary/ambient matrices over 3 frames; here the
     center gains are smoothed over 3 instead. Averages are centered, since the whole file is available.
     Additions the paper doesn't specify, which keep the estimate exact and defined:
 
@@ -392,21 +437,24 @@ def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = N
     frames = len(x)
     if frames == 0:
         return x.copy(), x.copy()
-    count = -(-frames // HOP) + 1  # STFT frames: with HOP of padding in front, every sample is in two of them
-    padded = np.zeros((2, (count + 1) * HOP))
-    padded[:, HOP:HOP + frames] = x.T
-    slices = np.lib.stride_tricks.sliding_window_view(padded, FRAME, axis=1)[:, ::HOP]  # (2, count, FRAME)
-    window = np.sin(np.pi * (np.arange(FRAME) + 0.5) / FRAME)
+    frame = _split_frame(rate)
+    hop, fft_size = frame // 2, 2 * frame
+    block_frames = max(1, SPLIT_BLOCK * FRAME // frame)  # the same memory per block at any rate
+    count = -(-frames // hop) + 1  # STFT frames: with a hop of padding in front, every sample is in two of them
+    padded = np.zeros((2, (count + 1) * hop))
+    padded[:, hop:hop + frames] = x.T
+    slices = np.lib.stride_tricks.sliding_window_view(padded, frame, axis=1)[:, ::hop]  # (2, count, frame)
+    window = np.sin(np.pi * (np.arange(frame) + 0.5) / frame)
     covariance_radius, gain_radius = COVARIANCE_FRAMES // 2, GAIN_FRAMES // 2
     context = covariance_radius + gain_radius
-    residual = np.zeros((count + 1, HOP))  # the overlap-added residual, in hops
+    residual = np.zeros((count + 1, hop))  # the overlap-added residual, in hops
 
-    for start in range(0, count, SPLIT_BLOCK):
+    for start in range(0, count, block_frames):
         if cancelled and cancelled():
             raise Cancelled
-        stop = min(start + SPLIT_BLOCK, count)
+        stop = min(start + block_frames, count)
         first, last = max(start - context, 0), min(stop + context, count)
-        left, right = np.fft.rfft(slices[:, first:last] * window, FFT_SIZE)
+        left, right = np.fft.rfft(slices[:, first:last] * window, fft_size)
         powers = np.stack((left.real ** 2 + left.imag ** 2,
                            right.real ** 2 + right.imag ** 2,
                            left.real * right.real + left.imag * right.imag))
@@ -423,12 +471,12 @@ def split_paulus_torcoli(x: np.ndarray, cancelled: Callable[[], bool] | None = N
 
         block = slice(start - first, stop - first)
         delta = (0.5 - gl) * left[block] + (0.5 - gr) * right[block]
-        y = np.fft.irfft(delta, FFT_SIZE)[:, :FRAME] * window
-        residual[start:stop] += y[:, :HOP]
-        residual[start + 1:stop + 1] += y[:, HOP:]
+        y = np.fft.irfft(delta, fft_size)[:, :frame] * window
+        residual[start:stop] += y[:, :hop]
+        residual[start + 1:stop + 1] += y[:, hop:]
 
-    residual /= window[:HOP] ** 2 + window[HOP:] ** 2  # every sample of the input is covered by two frames
-    center = (x[:, 0] + x[:, 1]) / 2 - residual.reshape(-1)[HOP:HOP + frames]
+    residual /= window[:hop] ** 2 + window[hop:] ** 2  # every sample of the input is covered by two frames
+    center = (x[:, 0] + x[:, 1]) / 2 - residual.reshape(-1)[hop:hop + frames]
     mid = np.column_stack((center, center))
     return mid, x - mid
 

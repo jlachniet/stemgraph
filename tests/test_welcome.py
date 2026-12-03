@@ -8,8 +8,9 @@ from PySide6.QtWidgets import QApplication
 
 import strings
 import welcome
+from editor import ChoiceField
 from test_window import errors, file_dialogs, prompts, saved_project, win  # noqa: F401 (fixtures)
-from welcome import AboutPanel, StartPanel
+from welcome import AboutPanel, ProjectSettingsPanel, StartPanel
 
 
 @pytest.fixture
@@ -201,6 +202,54 @@ def test_about_replaces_start_panel(start, win):  # noqa: F811
     win.show_about()
     assert isinstance(win.panel, AboutPanel)
     assert not start.isVisible()
+
+
+@pytest.fixture
+def settings_panel(win):  # noqa: F811
+    win.activateWindow()
+    action = next(a for a in win.menuBar().actions()[0].menu().actions() if a.text() == strings.MENU_PROJECT_SETTINGS)
+    action.trigger()
+    QApplication.processEvents()
+    return win.panel
+
+
+def test_project_settings_panel_opens_from_the_file_menu(settings_panel, win):  # noqa: F811
+    assert isinstance(settings_panel, ProjectSettingsPanel)
+    rate, resampling = settings_panel.fields["rate"], settings_panel.fields["resampling"]
+    assert focused() is rate and rate.currentData() == ""
+    assert rate.currentText() == strings.DEFAULT_LIST_LABEL.format(choice=strings.RATE_44100)
+    assert resampling.currentText() == strings.DEFAULT_LIST_LABEL.format(choice=strings.RESAMPLING_HIGH)
+    assert resampling.itemData(resampling.count() - 1) == "exact"  # listed below the default
+    # The closed box shows the plain label.
+    assert resampling.currentData(ChoiceField.SHORT_LABEL_ROLE) == strings.RESAMPLING_HIGH
+    order = []
+    for _ in range(3):
+        press(Qt.Key_Tab)
+        order.append(focused())
+    assert order == [resampling, settings_panel.close_button, rate]
+    press(Qt.Key_Escape)
+    assert win.panel is None
+
+
+def test_project_settings_change_the_project_and_follow_undo(settings_panel, win):  # noqa: F811
+    field = settings_panel.fields["resampling"]
+    field.setCurrentIndex(field.findData("exact"))
+    assert win.view.scene().graph.setting("resampling") == "exact"
+    assert win.isWindowModified()
+    win.edit("undo")
+    assert field.currentData() == "" and not win.isWindowModified()
+    win.edit("redo")
+    assert field.currentData() == "exact"
+    settings_panel.close_button.click()
+    assert win.panel is None
+
+
+def test_project_settings_panel_shows_the_project_s_setting(win):  # noqa: F811
+    win.view.scene().set_setting("resampling", "low")
+    win.view.scene().set_setting("rate", "192000")
+    win.show_project_settings()
+    assert win.panel.fields["resampling"].currentText() == strings.RESAMPLING_LOW
+    assert win.panel.fields["rate"].currentText() == strings.RATE_192000
 
 
 def test_credits_link_to_license_and_github():

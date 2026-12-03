@@ -188,7 +188,7 @@ def test_steps_compute_only_what_reaches_an_output(tmp_path):
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
         "Loading song.wav",
-        "Resampling song.wav from 48000 Hz to 44100 Hz",
+        "Resampling song.wav from 48000 Hz to 44100 Hz (soxr, high quality)",
         "Splitting Song into center and side",
         "Writing Side.wav",
         "Writing Mid.wav",
@@ -235,6 +235,23 @@ def set_drift(g: Graph, node: int, drift: str) -> None:
     if drift:
         g.set_value(node, "alignment", "gcc_phat")
     g.set_value(node, "drift", drift)
+
+
+def test_clock_drift_warns_that_it_may_take_minutes_as_the_step_starts(tmp_path):
+    g = Graph()
+    song = add_input(g, "Song", tone(tmp_path / "song.wav"))
+    stem = add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100)
+    add_output(g, "Slow", add_align(g, song, stem, drift=""), y=0)
+    add_output(g, "Fast", add_align(g, stem, song), y=100)
+    notes = {step.label: step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")}
+    assert notes == {"Aligning Song to Stem": ((build.WARNING, strings.LOG_DRIFT_SLOW),),
+                     "Aligning Stem to Song": ()}
+
+    logged = []
+    plan = build.Plan([build.Step("Aligning", lambda ctx: [(build.INFO, "after")],
+                                  notes=((build.WARNING, "before"),))], [], 44100)
+    build.run(plan, str(tmp_path), lambda index, label: None, lambda kind, text: logged.append(text), lambda: False)
+    assert logged[:3] == ["Aligning", "before", "after"]
 
 
 def add_align(g: Graph, source: int | None, reference: int | None, drift="off") -> int:
@@ -604,6 +621,74 @@ def test_resampled_input_is_written_at_44_1_khz(tmp_path):
     add_output(g, "Out", add_input(g, "Song", tone(tmp_path / "song.wav", rate=48000, frames=4800)))
     assert run(make_plan(g), out)[0]
     assert len(read(out / "Out.wav")) == 4410
+
+
+@pytest.mark.parametrize("resampling, quality, method", [
+    ("", "VHQ", "soxr, high quality"),
+    ("medium", "HQ", "soxr, medium quality"),
+    ("low", "MQ", "soxr, low quality"),
+    ("exact", None, "exact"),
+])
+def test_resampling_follows_the_project_setting(tmp_path, resampling, quality, method):
+    out = tmp_path / "out"
+    out.mkdir()
+    path = tone(tmp_path / "song.wav", rate=48000, frames=4800)
+    g = Graph()
+    g.set_setting("resampling", resampling)
+    add_output(g, "Out", add_input(g, "Song", path))
+    plan = make_plan(g)
+    assert plan.steps[1].label == f"Resampling song.wav from 48000 Hz to 44100 Hz ({method})"
+    assert run(plan, out)[0]
+    x = soundfile.read(path, dtype="float64")[0]
+    if quality is None:
+        expected = audio.resample(x, 48000, audio.RATE)
+    else:
+        expected = audio.resample_soxr(x, 48000, audio.RATE, quality)
+    assert np.array_equal(read(out / "Out.wav"), audio.to_float32(expected))
+
+
+def test_outputs_are_written_at_the_project_sample_rate(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = Graph()
+    g.set_setting("rate", "48000")
+    same = add_input(g, "Same", tone(tmp_path / "same.wav", rate=48000, frames=4800))
+    other = add_input(g, "Other", tone(tmp_path / "other.wav", rate=44100, frames=4410), y=100)
+    add_output(g, "Same", same, y=0)
+    add_output(g, "Other", other, y=100)
+    plan = make_plan(g)
+    assert [s.label for s in plan.steps] == [
+        "Loading same.wav",
+        "Writing Same.wav",
+        "Loading other.wav",
+        "Resampling other.wav from 44100 Hz to 48000 Hz (soxr, high quality)",
+        "Writing Other.wav",
+    ]
+    assert run(plan, out)[0]
+    for name in ("Same.wav", "Other.wav"):
+        data, rate = soundfile.read(out / name, dtype="float32")
+        assert rate == 48000 and len(data) == 4800
+    assert np.array_equal(soundfile.read(out / "Same.wav", dtype="float32")[0],
+                          soundfile.read(tmp_path / "same.wav", dtype="float32")[0])
+
+
+def test_alignment_log_gives_milliseconds_at_the_project_rate(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = Graph()
+    g.set_setting("rate", "48000")
+    stem = tone(tmp_path / "stem.wav", rate=48000, frames=48000)
+    x = soundfile.read(stem, dtype="float64")[0]
+    later = tmp_path / "later.wav"
+    soundfile.write(later, np.concatenate((np.zeros((48, 2)), x)), 48000, subtype="DOUBLE")
+    align = g.add_node("align", 240, 0).id
+    g.set_value(align, "precision", "whole_sample")
+    g.set_value(align, "drift", "off")
+    g.connect(add_input(g, "Stem", stem), 0, align, 0)
+    g.connect(add_input(g, "Later", str(later), y=100), 0, align, 1)
+    add_output(g, "Out", align)
+    ok, _, lines = run(make_plan(g), out)
+    assert ok and (build.INFO, "Moved Stem later by 48 samples (1.000 ms).") in lines
 
 
 def test_loud_outputs_are_written_unchanged_with_a_warning(tmp_path):

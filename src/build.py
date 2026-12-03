@@ -16,7 +16,19 @@ from pathlib import Path
 import audio
 import drift
 import strings
-from graph import CROSS_CORRELATION, KEEP, LEFT, MID_SIDE, RIGHT, WHOLE_SAMPLE, Graph, Node
+from graph import (
+    CROSS_CORRELATION,
+    KEEP,
+    LEFT,
+    MID_SIDE,
+    RATES,
+    RIGHT,
+    SETTINGS,
+    SOXR_QUALITY,
+    WHOLE_SAMPLE,
+    Graph,
+    Node,
+)
 
 MIX_NAMED_SOURCES = 3  # a Mix of more sources than this is named after the first two: "Drums + Bass + 4 more"
 EXPORT_EXTENSION = ".wav"
@@ -65,6 +77,7 @@ class Context:
 
     folder: str
     cancelled: Callable[[], bool]
+    rate: int                                       # the project's sample rate, which every step works at
     store: dict = field(default_factory=dict)      # results so far, by key
     temps: dict = field(default_factory=dict)      # export file name -> temporary file holding it
 
@@ -74,12 +87,14 @@ class Step:
     label: str                                      # shown as the current step and logged when it starts
     action: Callable[[Context], list]               # does the work; returns extra log lines as (kind, text)
     uses: tuple = ()                                # store keys it reads
+    notes: tuple = ()                               # log lines as (kind, text), logged as it starts
 
 
 @dataclass
 class Plan:
     steps: list[Step]
     files: list[str]                                # export file names, in the order they are written
+    rate: int                                       # the project's sample rate, which every file is written at
 
 
 def _input_label(node: Node) -> str:
@@ -269,6 +284,14 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible."""
     steps: list[Step] = []
     done: set = set()  # store keys some step already produces
+    rate = RATES[graph.setting("rate")]
+    resampling = graph.setting("resampling")
+    quality = SOXR_QUALITY.get(resampling)  # None for exact resampling
+    if quality is None:
+        method = strings.METHOD_EXACT
+    else:
+        label = next(label for value, label, _ in SETTINGS["resampling"] if value == resampling)
+        method = strings.METHOD_SOXR.format(quality=label.lower())
 
     def describe(node_id: int, output: int) -> str:
         node = graph.nodes[node_id]
@@ -282,25 +305,28 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         phat = node.choice("alignment") != CROSS_CORRELATION
         correct_drift = node.is_on("drift")
         subsample = correct_drift or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
+        # The drift search is exhaustive: it finds the best speed there is, which can take minutes on a long song.
+        notes = ((WARNING, strings.LOG_DRIFT_SLOW),) if correct_drift else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match,
                                  correct_drift),
-                          uses=(source, reference)))
+                          uses=(source, reference), notes=notes))
 
     def require(node_id: int, output: int) -> tuple:
         """Add the steps that produce this node output, if not already there; return its store key."""
         node = graph.nodes[node_id]
         if node.type_key == "input":
-            path, rate, channels = file_info[_file_key(node.values["file"])]
+            path, file_rate, channels = file_info[_file_key(node.values["file"])]
             key = ("file", _file_key(path))
             if key not in done:
                 done.add(key)
                 steps.append(Step(strings.STEP_LOAD.format(file=Path(path).name),
-                                  _load(path, key, rate != audio.RATE)))
-                if rate != audio.RATE:
+                                  _load(path, key, file_rate != rate)))
+                if file_rate != rate:
                     raw = ("raw", key[1])
-                    label = strings.STEP_RESAMPLE.format(file=Path(path).name, rate=rate, target=audio.RATE)
-                    steps.append(Step(label, _resample(path, raw, key, rate), uses=(raw,)))
+                    label = strings.STEP_RESAMPLE.format(file=Path(path).name, rate=file_rate, target=rate,
+                                                         method=method)
+                    steps.append(Step(label, _resample(path, raw, key, file_rate, quality), uses=(raw,)))
             return key
         if node.type_key == "split_mid_side":
             keys = (("node", node_id, 0), ("node", node_id, 1))
@@ -366,7 +392,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         key = require(*feeds[(node.id, 0)])
         steps.append(Step(strings.STEP_WRITE.format(file=file_name), _write(key, file_name), uses=(key,)))
         files.append(file_name)
-    return Plan(steps, files)
+    return Plan(steps, files, rate)
 
 
 # --- Step actions ---
@@ -391,10 +417,15 @@ def _load(path: str, key: tuple, needs_resampling: bool):
     return action
 
 
-def _resample(path: str, raw: tuple, key: tuple, rate: int):
+def _resample(path: str, raw: tuple, key: tuple, rate: int, quality: str | None):
+    """Resample from `rate` to the project's, with soxr at `quality` (see audio.SOXR_QUALITIES), or exactly if it's
+    None."""
     def action(ctx: Context) -> list:
         try:
-            ctx.store[key] = audio.resample(ctx.store[raw], rate, audio.RATE, ctx.cancelled)
+            if quality is None:
+                ctx.store[key] = audio.resample(ctx.store[raw], rate, ctx.rate, ctx.cancelled)
+            else:
+                ctx.store[key] = audio.resample_soxr(ctx.store[raw], rate, ctx.rate, quality, ctx.cancelled)
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_RESAMPLE.format(file=Path(path).name)) from None
         return []
@@ -407,7 +438,7 @@ def _split(source: tuple, keys: tuple, name: str, algorithm: str):
             if algorithm == MID_SIDE:
                 halves = audio.split_mid_side(ctx.store[source])
             else:
-                halves = audio.split_paulus_torcoli(ctx.store[source], ctx.cancelled)
+                halves = audio.split_paulus_torcoli(ctx.store[source], ctx.cancelled, ctx.rate)
             ctx.store[keys[0]], ctx.store[keys[1]] = halves
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_SPLIT.format(source=name)) from None
@@ -482,7 +513,7 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
                 moved = strings.LOG_ALIGN_LATER if lag > 0 else strings.LOG_ALIGN_EARLIER
             else:  # the lag is that of the source's pivot, its middle
                 moved = strings.LOG_ALIGN_MIDDLE_LATER if lag > 0 else strings.LOG_ALIGN_MIDDLE_EARLIER
-            lines.append((INFO, moved.format(source=name, samples=samples, ms=count * 1000 / audio.RATE)))
+            lines.append((INFO, moved.format(source=name, samples=samples, ms=count * 1000 / ctx.rate)))
         if sign < 0:
             text = strings.LOG_ALIGN_INVERTED if match else strings.LOG_ALIGN_OPPOSITE
             lines.append((INFO, text.format(source=name, reference=reference_name)))
@@ -497,7 +528,7 @@ def _write(key: tuple, file_name: str):
             fd, temp = tempfile.mkstemp(prefix=".stemgraph-", suffix=".tmp", dir=ctx.folder)
             os.close(fd)
             ctx.temps[file_name] = temp
-            audio.write_wav(temp, samples)
+            audio.write_wav(temp, samples, ctx.rate)
         except OSError as error:
             raise BuildError(strings.CANT_WRITE_FILE.format(file=file_name, reason=error.strerror or error)) from None
         peak = audio.peak_dbfs(samples)
@@ -521,13 +552,15 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
         for key in step.uses:
             last_use[key] = index
 
-    ctx = Context(folder, cancelled)
+    ctx = Context(folder, cancelled, plan.rate)
     try:
         for index, step in enumerate(plan.steps):
             if cancelled():
                 raise audio.Cancelled
             step_started(index, step.label)
             log(INFO, step.label)
+            for kind, text in step.notes:
+                log(kind, text)
             for kind, text in step.action(ctx):
                 log(kind, text)
             for key in [k for k, last in last_use.items() if last == index]:

@@ -1,6 +1,6 @@
-"""The start window shown at launch (New, Open…, recent projects) and the About window.
+"""The start window shown at launch (New, Open…, recent projects), the About window and the Project Settings window.
 
-Both are panels floating over the middle of the main window, not separate windows: Esc or a click anywhere else in
+All three are panels floating over the middle of the main window, not separate windows: Esc or a click anywhere else in
 the main window closes them, and Tab cycles through their own controls only.
 """
 
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QGraphicsDropShadowEffect,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -33,6 +34,8 @@ from editor import (
     FIELD_BACKGROUND,
     FIELD_BORDER,
     FIELD_BORDER_ACTIVE,
+    FIELD_STYLE,
+    GRID,
     ICON_SIZE,
     MENU_BACKGROUND,
     MENU_HEADING,
@@ -40,8 +43,10 @@ from editor import (
     MENU_SEPARATOR,
     PORT,
     TEXT,
+    choice_field,
     load_icon,
 )
+from graph import SETTINGS
 
 LOCKUP = Path(__file__).parent.parent / "assets" / "lockup.svg"
 GITHUB_URL = "https://github.com/jlachniet/stemgraph"
@@ -51,6 +56,9 @@ THIRD_PARTY_URLS = {
     "numpy": "https://numpy.org/",
     "soundfile": "https://github.com/bastibe/python-soundfile",
     "libsndfile": "https://libsndfile.github.io/libsndfile/",
+    "soxr": "https://github.com/dofuuz/python-soxr",
+    "libsoxr": "https://sourceforge.net/projects/soxr/",
+    "pffft": "https://bitbucket.org/jpommier/pffft",
     "qt": "https://doc.qt.io/qtforpython-6/",
     "radix_icons": "https://github.com/radix-ui/icons",
     "radix_colors": "https://www.radix-ui.com/colors",
@@ -67,6 +75,8 @@ LEFT_WIDTH = 240
 RIGHT_WIDTH = 320
 ABOUT_WIDTH = 400
 ABOUT_MAX_HEIGHT = ABOUT_WIDTH  # never taller than wide, however tall the window; the credits scroll instead
+SETTINGS_WIDTH = 400
+SETTINGS_CAPTION_GAP = 16  # between a project setting's caption and its dropdown, roomier than a node field's
 LOCKUP_WIDTH = 200
 LOCKUP_GAP = 14  # between the lockup and the version
 BUTTON_HEIGHT = 32
@@ -553,3 +563,71 @@ class AboutPanel(Panel):
     def open(self) -> None:
         super().open()
         self.ok.setFocus(Qt.OtherFocusReason)
+
+
+# --- Project settings ---
+
+
+class ProjectSettingsPanel(Panel):
+    """The open project's project-wide settings (see graph.SETTINGS), each a dropdown, with a Close button.
+
+    `window` is the MainWindow. A change is an edit to the project like any other: one undo step, which marks it
+    modified. The dropdowns follow the project while the panel is open, so undoing a change shows here too.
+    """
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        self.scene = window.view.scene()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
+        layout.setSpacing(0)
+        layout.addWidget(QLabel(strings.PROJECT_SETTINGS_HEADING))
+        layout.addSpacing(16)
+
+        # A caption column and a column of dropdowns.
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(SETTINGS_CAPTION_GAP)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(1, 1)
+        self.fields = {}
+        captions = {"rate": strings.RATE_CAPTION, "resampling": strings.RESAMPLING_CAPTION}
+        for i, (name, caption) in enumerate(captions.items()):
+            field = choice_field(name, SETTINGS[name], self.scene.graph.setting(name), mark_default=True)
+            field.setStyleSheet(FIELD_STYLE)
+            field.setFixedHeight(GRID)
+            field.setFocusPolicy(Qt.StrongFocus)
+            field.currentIndexChanged.connect(
+                lambda index, name=name, field=field: self.scene.set_setting(name, field.itemData(index)))
+            self.fields[name] = field
+            grid.addWidget(QLabel(caption), i, 0)
+            grid.addWidget(field, i, 1)
+        layout.addLayout(grid)
+
+        layout.addSpacing(24)
+        self.close_button = PanelButton(strings.PROJECT_SETTINGS_CLOSE)
+        self.close_button.setObjectName("ok")
+        self.close_button.setFocusPolicy(Qt.TabFocus)
+        self.close_button.clicked.connect(self.dismiss)
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        close_row.addWidget(self.close_button)
+        layout.addLayout(close_row)
+        self.setFixedWidth(SETTINGS_WIDTH)
+        self.scene.edited.connect(self._show_settings)
+
+    def _show_settings(self) -> None:
+        """Show the project's settings as they are now, as after an undo."""
+        for name, field in self.fields.items():
+            index = max(field.findData(self.scene.graph.setting(name)), 0)
+            if index != field.currentIndex():
+                field.blockSignals(True)
+                field.setCurrentIndex(index)
+                field.blockSignals(False)
+
+    def tab_order(self) -> list[QWidget]:
+        return [*self.fields.values(), self.close_button]
+
+    def open(self) -> None:
+        super().open()
+        next(iter(self.fields.values())).setFocus(Qt.OtherFocusReason)

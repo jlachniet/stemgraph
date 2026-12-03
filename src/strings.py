@@ -29,6 +29,7 @@ ALGORITHM_AUTO = "Auto"
 ALGORITHM_PAULUS_TORCOLI = "Paulus–Torcoli"
 ALGORITHM_MID_SIDE = "Mid/side"
 AUTO_LIST_LABEL = "Auto ({choice})"  # Auto in an opened dropdown, naming what it currently stands for
+DEFAULT_LIST_LABEL = "{choice} (default)"  # a project setting's default, in its opened dropdown
 AUTO_SETTINGS_LIST_LABEL = "Auto ({choice}, defaults)"  # the same for an Auto that hides the settings below
 AUTO_SETTINGS_TIP = "Uses the recommended settings. Choose an algorithm by name to change them."
 ALGORITHM_PAULUS_TORCOLI_TIP = "Side output is stereo"
@@ -61,6 +62,33 @@ DRIFT_TIP = "Also find a speed difference of up to 0.1%, as between two recorder
 ADD_INPUT = "Add input"  # the empty input below a Mix's connected ones
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
+
+# --- Project settings ---
+
+PROJECT_SETTINGS_HEADING = "Project Settings"
+PROJECT_SETTINGS_CLOSE = "Close"
+RATE_CAPTION = "Sample rate:"
+RATE_44100 = "44.1 kHz"
+RATE_48000 = "48 kHz"
+RATE_88200 = "88.2 kHz"
+RATE_96000 = "96 kHz"
+RATE_176400 = "176.4 kHz"
+RATE_192000 = "192 kHz"
+RATE_44100_TIP = "CD quality, and the rate of most music releases"
+RATE_48000_TIP = "The usual rate for video and recording"
+RATE_88200_TIP = "High resolution; builds take about twice as long"
+RATE_96000_TIP = "High resolution; builds take about twice as long"
+RATE_176400_TIP = "Very high resolution; builds take about four times as long and need much more memory"
+RATE_192000_TIP = "Very high resolution; builds take about four times as long and need much more memory"
+RESAMPLING_CAPTION = "Resampling quality:"
+RESAMPLING_LOW = "Low"
+RESAMPLING_MEDIUM = "Medium"
+RESAMPLING_HIGH = "High"
+RESAMPLING_EXACT = "Exact"
+RESAMPLING_LOW_TIP = "Fast, but may leave a little audible residue when subtracting"
+RESAMPLING_MEDIUM_TIP = "Fast, and nearly as precise as High"
+RESAMPLING_HIGH_TIP = "Fast, and inaudibly different from Exact, but leaves out the top kHz below the Nyquist frequency"
+RESAMPLING_EXACT_TIP = "Ideal band-limited resampling, exact to rounding; much slower"
 
 # --- Canvas controls ---
 
@@ -101,6 +129,7 @@ MENU_ACTUAL_SIZE = "&100%"
 MENU_ZOOM_TO_FIT = "Zoom to &Fit"
 MENU_EDIT_MODE = "&Edit Mode"
 MENU_DRAG_MODE = "&Drag Mode"
+MENU_PROJECT_SETTINGS = "&Project Settings…"
 MENU_BUILD_ACTION = "&Build…"
 RECENT_ITEM = "{number} {name}"
 RECENT_ITEM_FOLDER = "{name} ({folder})"  # when two recent projects have the same name
@@ -136,6 +165,7 @@ ABOUT_THIRD_PARTY_HEADING = "Third-party credits"
 THIRD_PARTY_SOFTWARE = [
     "{numpy}NumPy{end}, BSD license",
     "{soundfile}python-soundfile{end}, BSD license, with {libsndfile}libsndfile{end}, LGPL v2.1",
+    "{soxr}python-soxr{end}, LGPL v2.1, with {libsoxr}libsoxr{end}, LGPL v2.1, and {pffft}PFFFT{end}, FFTPACK license",
     "{qt}Qt for Python{end} (PySide6), LGPL v3",
     "{radix_icons}Radix Icons{end} and {radix_colors}Radix Colors{end}, MIT license",
 ]
@@ -220,7 +250,9 @@ BUILD_FAILED = "Build failed"
 CANCELLING = "Cancelling after this step…"
 
 STEP_LOAD = "Loading {file}"
-STEP_RESAMPLE = "Resampling {file} from {rate} Hz to {target} Hz"
+STEP_RESAMPLE = "Resampling {file} from {rate} Hz to {target} Hz ({method})"
+METHOD_SOXR = "soxr, {quality} quality"  # {quality} is a RESAMPLING_ label, lower-cased: "soxr, high quality"
+METHOD_EXACT = "exact"
 STEP_SPLIT = "Splitting {source} into center and side"
 STEP_INVERT = "Inverting {source}"
 STEP_MIX = "Mixing {sources}"
@@ -237,6 +269,7 @@ MIX_ADDED = "{mix} + {source}"
 MIX_MORE = "{mix} + {count} more"
 
 LOG_MONO = "{file} is mono; using it on both channels."
+LOG_DRIFT_SLOW = "Correcting clock drift may take several minutes."
 LOG_PEAK = "{file} peaks at +{db:.1f} dBFS."
 LOG_ALIGN_LATER = "Moved {source} later by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_EARLIER = "Moved {source} earlier by {samples} ({ms:.3f} ms)."

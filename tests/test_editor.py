@@ -396,6 +396,18 @@ def test_a_new_edit_clears_redo(view):
     assert not scene.can_redo()
 
 
+def test_changing_a_setting_is_one_undo_step(view):
+    scene = view.scene()
+    empty = state(view)
+    scene.set_setting("resampling", "exact")
+    scene.set_setting("resampling", "exact")  # no change: no step
+    assert scene.graph.setting("resampling") == "exact"
+    scene.undo()
+    assert state(view) == empty and not scene.can_undo()
+    scene.redo()
+    assert scene.graph.setting("resampling") == "exact"
+
+
 def test_dragging_several_nodes_is_one_undo_step(view):
     add_node(view, "output", 0, 0)
     add_node(view, "output", 0, 240)

@@ -61,6 +61,43 @@ def test_resample_can_be_cancelled():
         audio.resample(np.zeros((1000, 2)), 48000, audio.RATE, cancelled=lambda: True)
 
 
+@pytest.mark.parametrize("rate_in", [22050, 48000, 88200, 96000])
+@pytest.mark.parametrize("frames", [1, 2, 147, 1000, 4801])
+def test_resample_soxr_gives_as_many_frames_as_resample(rate_in, frames):
+    x = np.random.default_rng(frames).standard_normal((frames, 2))
+    y = audio.resample_soxr(x, rate_in, audio.RATE, "VHQ")
+    assert y.shape == (audio.resampled_length(frames, rate_in, audio.RATE), 2)
+    assert y.dtype == np.float64 and y.flags.c_contiguous
+
+
+# The most each preset may differ from the exact resampler on a smooth tone, well below its top end.
+SOXR_TOLERANCE = {"VHQ": 1e-8, "HQ": 2e-6, "MQ": 5e-5, "LQ": 5e-5, "QQ": 0.1}
+
+
+@pytest.mark.parametrize("quality", audio.SOXR_QUALITIES)
+@pytest.mark.parametrize("rate_in", [22050, 48000, 96000])
+def test_resample_soxr_presets_stay_close_to_exact(quality, rate_in):
+    frames = rate_in // 5
+    t = np.arange(frames) / rate_in
+    fade = np.sin(np.pi * np.arange(frames) / (frames - 1)) ** 2  # no sudden start or end, which isn't smooth
+    x = fade[:, None] * np.stack([np.sin(2 * np.pi * 1000 * t), 0.5 * np.sin(2 * np.pi * 5000 * t + 1)], axis=1)
+    error = np.abs(audio.resample_soxr(x, rate_in, audio.RATE, quality) - audio.resample(x, rate_in, audio.RATE))
+    assert error.max() < SOXR_TOLERANCE[quality]
+
+
+def test_resample_soxr_at_the_same_rate_copies():
+    x = np.ones((10, 2))
+    y = audio.resample_soxr(x, audio.RATE, audio.RATE, "VHQ")
+    assert np.array_equal(y, x) and y is not x
+
+
+def test_resample_soxr_rejects_unknown_quality_and_can_be_cancelled():
+    with pytest.raises(ValueError):
+        audio.resample_soxr(np.zeros((10, 2)), 48000, audio.RATE, "best")
+    with pytest.raises(audio.Cancelled):
+        audio.resample_soxr(np.zeros((1000, 2)), 48000, audio.RATE, "VHQ", cancelled=lambda: True)
+
+
 # --- Center/side splits ---
 
 
@@ -123,12 +160,31 @@ def test_split_handles_input_shorter_than_a_frame():
     assert mid.shape == (10, 2) and np.allclose(mid + side, x, rtol=0, atol=1e-15)
 
 
-def test_split_blocks_join_seamlessly(monkeypatch):
+@pytest.mark.parametrize("rate", [44100, 96000])
+def test_split_blocks_join_seamlessly(monkeypatch, rate):
     x = np.random.default_rng(7).uniform(-1, 1, (20000, 2))
-    whole, _ = audio.split_paulus_torcoli(x)
-    monkeypatch.setattr(audio, "SPLIT_BLOCK", 3)
-    blocked, _ = audio.split_paulus_torcoli(x)
+    whole, _ = audio.split_paulus_torcoli(x, rate=rate)
+    monkeypatch.setattr(audio, "SPLIT_BLOCK", 6)
+    blocked, _ = audio.split_paulus_torcoli(x, rate=rate)
     assert np.array_equal(blocked, whole)
+
+
+@pytest.mark.parametrize("rate, frame", [(44100, 1024), (48000, 1024), (88200, 2048), (96000, 2048),
+                                         (176400, 4096), (192000, 4096)])
+def test_split_windows_last_about_as_long_at_any_rate(rate, frame):
+    assert audio._split_frame(rate) == frame
+
+
+def test_split_separates_the_center_at_a_high_rate():
+    rate = 192000
+    t = np.arange(rate) / rate
+    center = 0.3 * np.sin(2 * np.pi * 440 * t)
+    left_only = 0.25 * np.sin(2 * np.pi * 3000 * t)
+    x = np.column_stack((left_only + center, center))
+    mid, side = audio.split_paulus_torcoli(x, rate=rate)
+    inner = slice(4 * audio.FRAME, -4 * audio.FRAME)
+    assert energy(mid[inner, 0] - center[inner]) < 1e-4 * energy(center[inner])
+    assert energy(side[inner, 0] - left_only[inner]) < 1e-4 * energy(left_only[inner])
 
 
 def test_mid_side_split_has_mono_side_inverted_on_the_right():

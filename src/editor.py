@@ -508,6 +508,35 @@ class ChoiceField(QComboBox):
         painter.end()
 
 
+def choice_field(name: str, choices: tuple, value: str, mark_default: bool = False) -> ChoiceField:
+    """A dropdown of `choices` ((value, label, tip), as in graph.CHOICES and graph.SETTINGS) for the field or
+    setting `name`, showing `value` (the first choice if it isn't one). With `mark_default`, the default (stored as
+    "") is labelled as such in the opened list, though not in the closed box."""
+    field = ChoiceField()
+    labels = {choice: label for choice, label, _ in choices}
+    settings = name in AUTO_HIDES  # Auto hides the settings below
+    for choice, label, tip in choices:
+        if choice == AUTO and name in AUTO_CHOICE:
+            text = strings.AUTO_SETTINGS_LIST_LABEL if settings else strings.AUTO_LIST_LABEL
+            field.addItem(text.format(choice=labels[AUTO_CHOICE[name]]), choice)
+            tip = strings.AUTO_SETTINGS_TIP if settings else tip
+        elif choice == "" and mark_default:
+            field.addItem(strings.DEFAULT_LIST_LABEL.format(choice=label), choice)
+        else:
+            field.addItem(label, choice)
+        if field.itemText(field.count() - 1) != label:
+            field.setItemData(field.count() - 1, label, ChoiceField.SHORT_LABEL_ROLE)
+        field.setItemData(field.count() - 1, tip, Qt.ToolTipRole)
+        if choice == AUTO and settings:
+            field.insertSeparator(field.count())
+            # Qt sizes a list with a separator a pixel short of its rows, which shows a needless scroll bar.
+            field.view().setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    # The opened list may be wider than the box, so longer list labels aren't cut off.
+    field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + GRID // 2)
+    field.setCurrentIndex(max(field.findData(value), 0))
+    return field
+
+
 class TextField(QLineEdit):
     """A text node field that shows its whole text on hover when the box is too narrow for it, or while it's
     empty, its greyed-out placeholder."""
@@ -663,26 +692,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self.name_field.setPlaceholderText(name)
 
     def _choice_field(self, name: str) -> QWidget:
-        field = ChoiceField()
-        labels = {value: label for value, label, _ in CHOICES[name]}
-        settings = name in AUTO_HIDES  # Auto hides the settings below
-        for value, label, tip in CHOICES[name]:
-            if value == AUTO and name in AUTO_CHOICE:
-                text = strings.AUTO_SETTINGS_LIST_LABEL if settings else strings.AUTO_LIST_LABEL
-                field.addItem(text.format(choice=labels[AUTO_CHOICE[name]]), value)
-                tip = strings.AUTO_SETTINGS_TIP if settings else tip
-            else:
-                field.addItem(label, value)
-            if field.itemText(field.count() - 1) != label:
-                field.setItemData(field.count() - 1, label, ChoiceField.SHORT_LABEL_ROLE)
-            field.setItemData(field.count() - 1, tip, Qt.ToolTipRole)
-            if value == AUTO and settings:
-                field.insertSeparator(field.count())
-                # Qt sizes a list with a separator a pixel short of its rows, which shows a needless scroll bar.
-                field.view().setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        # The opened list may be wider than the box, so longer list labels aren't cut off.
-        field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + GRID // 2)
-        field.setCurrentIndex(max(field.findData(self.node.values.get(name, "")), 0))
+        field = choice_field(name, CHOICES[name], self.node.values.get(name, ""))
         field.currentIndexChanged.connect(
             lambda index: self.scene().set_value(self.node.id, name, field.itemData(index))
         )
@@ -1008,6 +1018,14 @@ class EditorScene(QGraphicsScene):
         self.edited.emit()
         if name != "name":  # typing a name is committed when the box is left
             self.commit()
+
+    def set_setting(self, name: str, value: str) -> None:
+        """Change a project-wide setting (see graph.SETTINGS), as one undo step."""
+        if value == self.graph.setting(name):
+            return
+        self.graph.set_setting(name, value)
+        self.edited.emit()
+        self.commit()
 
     def node_moved(self, item: NodeItem) -> None:
         node_id = item.node.id

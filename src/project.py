@@ -7,8 +7,12 @@ A project file is UTF-8 JSON:
       "version": 1,
       "nodes": [{"id": 1, "type": "input", "x": 0, "y": 0, "values": {"name": "Song", "file": "stems/a.wav"}}],
       "connections": [{"src": 1, "src_output": 0, "dst": 2, "dst_input": 0}],
+      "settings": {"resampling": "exact"},
       "view": {"zoom": 1.0, "center": [0, 0]}
     }
+
+"settings" holds the project-wide settings (see graph.SETTINGS) that aren't on their defaults, and is left out
+when none are.
 
 File paths in node values are stored relative to the project file where possible, so a project folder can be
 moved together with its audio. In memory they are always absolute.
@@ -21,7 +25,7 @@ import tempfile
 from dataclasses import dataclass
 
 import strings
-from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, Graph
+from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
@@ -85,6 +89,11 @@ def dumps(graph: Graph, view: ViewState, project_path: str) -> str:
         "version": VERSION,
         "nodes": nodes,
         "connections": connections,
+    }
+    settings = {name: graph.setting(name) for name in SETTINGS if graph.setting(name)}  # in SETTINGS order
+    if settings:
+        data["settings"] = settings
+    data |= {
         "view": {"zoom": view.zoom, "center": [round(view.center_x, 2), round(view.center_y, 2)]},
     }
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -186,6 +195,14 @@ def loads(text: str, project_path: str) -> tuple[Graph, ViewState]:
         # input, which a valid file never needs.
         if graph.connect(*ends) is None or len(graph.connections) != before + 1:
             raise ProjectError(strings.INVALID_CONNECTION)
+
+    for name, value in _dict(data.get("settings", {})).items():
+        if not isinstance(value, str):
+            raise ProjectError(strings.INVALID_VALUE)
+        try:
+            graph.set_setting(name, value)
+        except ValueError:  # not a setting, or not one of its choices
+            raise ProjectError(strings.INVALID_VALUE) from None
 
     view = ViewState()
     if "view" in data:

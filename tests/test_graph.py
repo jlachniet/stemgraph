@@ -1,6 +1,6 @@
 import pytest
 
-from graph import GRID, Connection, Graph, load_fragment
+from graph import EXACT, GRID, RATES, SETTINGS, SOXR_QUALITY, Connection, Graph, load_fragment
 
 
 def make(*type_keys):
@@ -234,6 +234,54 @@ def test_copying_a_mix_without_some_sources_closes_its_gaps():
     copy = Graph()
     new_c, new_mix = pasted(copy, graph, [c, mix])
     assert copy.sources(new_mix.id) == [Connection(new_c.id, 0, new_mix.id, 0)]
+
+
+def test_settings_default_to_very_high_quality_resampling():
+    graph = Graph()
+    assert graph.setting("resampling") == "" and SOXR_QUALITY[""] == "VHQ"
+    # Worst to best, like the sample rates: the default, High, then Exact.
+    assert [value for value, _, _ in SETTINGS["resampling"]] == ["low", "medium", "", EXACT]
+
+
+def test_the_sample_rate_defaults_to_44_1_khz_and_every_choice_has_a_rate():
+    assert RATES[Graph().setting("rate")] == 44100
+    assert sorted(RATES) == sorted(value for value, _, _ in SETTINGS["rate"])
+
+
+def test_every_resampling_choice_but_exact_is_a_soxr_preset():
+    choices = [value for value, _, _ in SETTINGS["resampling"]]
+    assert sorted(choices) == sorted([*SOXR_QUALITY, EXACT])
+
+
+def test_set_setting_rejects_unknown_settings_and_choices():
+    graph = Graph()
+    graph.set_setting("resampling", EXACT)
+    assert graph.setting("resampling") == EXACT
+    with pytest.raises(ValueError):
+        graph.set_setting("resampling", "best")
+    with pytest.raises(ValueError):
+        graph.set_setting("dither", "")
+    assert graph.setting("resampling") == EXACT
+
+
+def test_state_includes_settings_and_leaves_out_defaults():
+    graph = Graph()
+    untouched = graph.state()
+    graph.set_setting("resampling", EXACT)
+    changed = graph.state()
+    assert changed != untouched
+    graph.set_setting("resampling", "")
+    assert graph.state() == untouched  # back on the default counts as never set
+    graph.set_state(changed)
+    assert graph.setting("resampling") == EXACT
+
+
+def test_copy_and_paste_leave_settings_alone():
+    graph, (file,) = make("input")
+    graph.set_setting("resampling", EXACT)
+    other = Graph()
+    other.paste(load_fragment(graph.fragment([file])), 0, 0)
+    assert other.setting("resampling") == ""
 
 
 def test_set_state_restores_nodes_values_and_connections():

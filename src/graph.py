@@ -61,9 +61,37 @@ CHOICES = {
     ),
 }
 AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": GCC_PHAT}
+
 # Dropdowns whose Auto also stands for the default settings: the fields each hides while on Auto, and resets to
 # their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
 AUTO_HIDES = {"alignment": ("drift", "precision", "polarity")}
+
+# Project-wide settings: dropdowns like CHOICES, kept in Graph.settings rather than on a node. The default is stored
+# as "", so that a project left on it saves the same as one never touched. Unlike a node's, it needn't be listed
+# first: the dropdown marks it "(default)" wherever it is.
+HIGH = ""
+EXACT = "exact"
+SETTINGS = {
+    "rate": (
+        ("", strings.RATE_44100, strings.RATE_44100_TIP),
+        ("48000", strings.RATE_48000, strings.RATE_48000_TIP),
+        ("88200", strings.RATE_88200, strings.RATE_88200_TIP),
+        ("96000", strings.RATE_96000, strings.RATE_96000_TIP),
+        ("176400", strings.RATE_176400, strings.RATE_176400_TIP),
+        ("192000", strings.RATE_192000, strings.RATE_192000_TIP),
+    ),
+    "resampling": (
+        ("low", strings.RESAMPLING_LOW, strings.RESAMPLING_LOW_TIP),
+        ("medium", strings.RESAMPLING_MEDIUM, strings.RESAMPLING_MEDIUM_TIP),
+        (HIGH, strings.RESAMPLING_HIGH, strings.RESAMPLING_HIGH_TIP),
+        (EXACT, strings.RESAMPLING_EXACT, strings.RESAMPLING_EXACT_TIP),
+    ),
+}
+# The sample rate of each rate choice, in Hz: every output is written at it, and inputs at others are resampled.
+RATES = {"": 44100, "48000": 48000, "88200": 88200, "96000": 96000, "176400": 176400, "192000": 192000}
+# The soxr preset (see audio.SOXR_QUALITIES) of each resampling choice; Exact uses audio.resample instead.
+# soxr's own LQ and QQ are left out: they're no faster than MQ, and less accurate.
+SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 
 # Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
 # stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
@@ -148,7 +176,19 @@ class Graph:
     def __init__(self) -> None:
         self.nodes: dict[int, Node] = {}
         self.connections: set[Connection] = set()
+        self.settings: dict[str, str] = {}  # project-wide settings (see SETTINGS)
         self._next_id = 1
+
+    def setting(self, name: str) -> str:
+        """A project-wide setting's value: one of its SETTINGS choices, "" for the default."""
+        return self.settings.get(name, "")
+
+    def set_setting(self, name: str, value: str) -> None:
+        if name not in SETTINGS:
+            raise ValueError(f"unknown setting {name!r}")
+        if value not in (choice[0] for choice in SETTINGS[name]):
+            raise ValueError(f"{value!r} is not a choice for {name!r}")
+        self.settings[name] = value
 
     def add_node(self, type_key: str, x: float, y: float, node_id: int | None = None) -> Node:
         """Add a node. `node_id` is for restoring a saved graph; new nodes get the next free id."""
@@ -262,14 +302,16 @@ class Graph:
             for n in sorted(self.nodes.values(), key=lambda n: n.id)
         )
         connections = tuple(sorted((c.src, c.src_output, c.dst, c.dst_input) for c in self.connections))
-        return nodes, connections
+        settings = tuple(sorted((k, v) for k, v in self.settings.items() if v))
+        return nodes, connections, settings
 
     def set_state(self, state: tuple) -> None:
-        nodes, connections = state
+        nodes, connections, settings = state
         self.nodes = {
             node_id: Node(node_id, type_key, x, y, dict(values)) for node_id, type_key, x, y, values in nodes
         }
         self.connections = {Connection(*c) for c in connections}
+        self.settings = dict(settings)
         self._next_id = max([self._next_id, *(node_id + 1 for node_id in self.nodes)])
 
     # --- Copy and paste ---
