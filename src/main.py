@@ -44,6 +44,9 @@ class MenuWindowStyle(QObject):
 app = QApplication(sys.argv)
 app.setWindowIcon(QIcon(str(LOGO)))
 app.setStyleSheet(MENU_STYLE)
+# Qt animates an opening dropdown with a picture of its list taken before ChoiceField.showPopup has scrolled it to
+# the top or shortened it, so the list would jump when the animation ends. Open it as it will look instead.
+app.setEffectEnabled(Qt.UI_AnimateCombo, False)
 if sys.platform == "win32":
     menu_window_style = MenuWindowStyle()
     app.installEventFilter(menu_window_style)
