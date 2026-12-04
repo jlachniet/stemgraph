@@ -310,7 +310,12 @@ def test_keys_follow_what_decides_the_result_and_nothing_else(tmp_path, models):
     g.set_setting("rate", "48000")
     assert build.separation_key(g, separate) != key
     g.set_setting("rate", "")
-    tone(tmp_path / "copy.wav", seed=2)
+    edited = tmp_path / "copy.wav"
+    modified = os.stat(edited).st_mtime_ns
+    tone(edited, seed=2)
+    # Hashes are remembered by size and modification time, and this file keeps its size: date the edit a second
+    # later, so that it doesn't land in the same tick of the file system's clock.
+    os.utime(edited, ns=(modified + 1_000_000_000, modified + 1_000_000_000))
     assert build.separation_key(g, separate) != key
 
 
