@@ -368,25 +368,19 @@ def test_align_choices_round_trip_and_defaults_are_not_saved():
     graph = Graph()
     align = graph.add_node("align", 0, 0)
     assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
-    graph.set_value(align.id, "alignment", "cross_correlation")
+    graph.set_value(align.id, "alignment", "drift")
+    graph.set_value(align.id, "drift", "exhaustive")
+    graph.set_value(align.id, "whiten", "")  # checked: not saved
     graph.set_value(align.id, "polarity", "keep")
-    graph.set_value(align.id, "drift", "")  # Fast: not saved
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].values == {"alignment": "cross_correlation", "polarity": "keep"}
-    assert loaded.nodes[align.id].choice("drift") == ""
-    for mode in ("exhaustive", "off"):
-        graph.set_value(align.id, "drift", mode)
-        loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-        assert loaded.nodes[align.id].values["drift"] == loaded.nodes[align.id].choice("drift") == mode
-
-
-def test_the_old_clock_drift_checkbox_loads_as_fast_or_none():
-    # Checked (not saved) was the exhaustive search, which Fast now replaces; unchecked ("off") is None.
-    node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"alignment": "gcc_phat"}}
-    assert loads(project_text(nodes=[node]), ".")[0].nodes[1].choice("drift") == ""
-    node["values"]["drift"] = "off"
-    loaded = loads(project_text(nodes=[node]), ".")[0].nodes[1]
-    assert loaded.choice("drift") == "off" and "precision" in loaded.shown_fields()
+    assert loaded.nodes[align.id].values == {"alignment": "drift", "drift": "exhaustive", "polarity": "keep"}
+    assert loaded.nodes[align.id].choice("drift") == "exhaustive" and loaded.nodes[align.id].is_on("whiten")
+    graph.set_value(align.id, "alignment", "correlation")
+    graph.set_value(align.id, "precision", "whole_sample")
+    graph.set_value(align.id, "whiten", "off")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[align.id].choice("alignment") == "correlation"
+    assert loaded.nodes[align.id].choice("precision") == "whole_sample" and not loaded.nodes[align.id].is_on("whiten")
 
 
 def test_subtract_align_first_round_trips_and_checked_is_not_saved():
@@ -412,10 +406,10 @@ def test_subtract_match_level_round_trips_and_checked_is_not_saved():
 def test_auto_with_settings_of_its_own_loads_as_the_choice_it_stood_for():
     node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"polarity": "keep"}}  # from before Auto hid it
     loaded, _ = loads(project_text(nodes=[node]), ".")
-    assert loaded.nodes[1].values == {"alignment": "gcc_phat", "polarity": "keep"}
-    node["values"] = {"alignment": "", "drift": ""}  # nothing of its own
+    assert loaded.nodes[1].values == {"alignment": "drift", "polarity": "keep"}
+    node["values"] = {"alignment": "", "drift": "", "whiten": ""}  # nothing of its own
     loaded, _ = loads(project_text(nodes=[node]), ".")
-    assert loaded.nodes[1].choice("alignment") == "gcc_phat" and loaded.nodes[1].values.get("alignment", "") == ""
+    assert loaded.nodes[1].choice("alignment") == "drift" and loaded.nodes[1].values.get("alignment", "") == ""
 
 
 def test_rejects_unknown_alignment():

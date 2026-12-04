@@ -528,12 +528,13 @@ FIELD_CAPTIONS = {
     "gain": strings.GAIN_CAPTION,
     "pan": strings.PAN_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,
-    "drift": strings.DRIFT_CAPTION,
     "precision": strings.PRECISION_CAPTION,
+    "drift": strings.DRIFT_CAPTION,
     "polarity": strings.POLARITY_CAPTION,
 }
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP),
+    "whiten": (strings.WHITEN, strings.WHITEN_TIP),
     "match": (strings.MATCH_LEVEL, strings.MATCH_LEVEL_TIP),
 }
 CAPTION_MAX = 0.45  # of a node's width: longer captions (an MVSEP option's) are cut short
@@ -1444,7 +1445,7 @@ class EditorScene(QGraphicsScene):
         """Change a node's field. A change made in steps (typing a name, dragging a slider) passes `commit` False
         until the last, so that it's one undo step."""
         self.graph.set_value(node_id, name, value)
-        if name in TOGGLES or name in AUTO_HIDES or name in SHOWN_ON:  # it shows or hides other fields
+        if name in TOGGLES or name in AUTO_HIDES or name in SHOWN_ON:  # it may show or hide other fields
             self.node_items[node_id].show_values()
             self.node_items[node_id].update_layout()
             self._update_wires(node_id)

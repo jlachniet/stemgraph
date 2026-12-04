@@ -231,27 +231,20 @@ def test_inverted_outputs_are_named_after_their_source(tmp_path):
     assert list(build.output_names(g).values()) == ["Song inverted", "Song center inverted", "Invert inverted"]
 
 
-def set_drift(g: Graph, node: int, drift: str) -> None:
-    if drift:
-        g.set_value(node, "alignment", "gcc_phat")
-    g.set_value(node, "drift", drift)
-
-
-@pytest.mark.parametrize("drift, alignment, precision, slow", [
-    ("exhaustive", "gcc_phat", "", True),
-    ("exhaustive", "cross_correlation", "", True),
-    ("", "gcc_phat", "", False),  # Fast
-    ("off", "gcc_phat", "", True),  # None: GCC-PHAT's sub-sample search
-    ("off", "gcc_phat", "whole_sample", False),
-    ("off", "cross_correlation", "", False),
+@pytest.mark.parametrize("algorithm, mode, whiten, slow", [
+    ("drift", "exhaustive", "", True),
+    ("drift", "exhaustive", "off", True),
+    ("drift", "", "", False),  # Fast
+    ("", "", "", False),  # Auto: drift correction, Fast
+    ("subsample", "", "", True),  # GCC-PHAT's sub-sample search
+    ("subsample", "", "off", False),
+    ("whole_sample", "", "", False),
 ])
-def test_slow_alignments_warn_that_they_may_take_minutes_as_the_step_starts(tmp_path, drift, alignment, precision,
-                                                                            slow):
+def test_slow_alignments_warn_that_they_may_take_minutes_as_the_step_starts(tmp_path, algorithm, mode, whiten, slow):
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
-    node = add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100), song)
-    for name, value in (("alignment", alignment), ("drift", drift), ("precision", precision)):
-        g.set_value(node, name, value)
+    node = add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100), song, algorithm, mode)
+    g.set_value(node, "whiten", whiten)
     add_output(g, "Out", node)
     notes = [step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")]
     assert notes == [((build.WARNING, strings.LOG_SLOW),) if slow else ()]
@@ -265,12 +258,23 @@ def test_a_steps_notes_are_logged_as_it_starts(tmp_path):
     assert logged[:3] == ["Aligning", "before", "after"]
 
 
-def add_align(g: Graph, source: int | None, reference: int | None, drift="off") -> int:
-    """An Align node aligning `source` to `reference` (its second and first inputs, as a Subtract's); clock drift
-    correction is off unless asked for, so the lag-only tests stay exact. (Turning it off takes GCC-PHAT by name:
-    Auto stands for the default settings.)"""
+def set_alignment(g: Graph, node: int, algorithm: str, mode: str = "") -> None:
+    """Set an Align's or Subtract's alignment: "whole_sample" or "subsample" (Correlation at that Precision),
+    "drift" (Drift correction in Drift mode `mode`), or "" (Auto)."""
+    if algorithm in ("whole_sample", "subsample"):
+        g.set_value(node, "alignment", "correlation")
+        g.set_value(node, "precision", "whole_sample" if algorithm == "whole_sample" else "")
+    else:
+        g.set_value(node, "alignment", algorithm)
+        if algorithm == "drift":
+            g.set_value(node, "drift", mode)
+
+
+def add_align(g: Graph, source: int | None, reference: int | None, algorithm="subsample", mode="") -> int:
+    """An Align node aligning `source` to `reference` (its second and first inputs, as a Subtract's); it finds a
+    sub-sample lag without correcting clock drift unless asked to, so the lag-only tests stay exact."""
     node = g.add_node("align", 250, 0)
-    set_drift(g, node.id, drift)
+    set_alignment(g, node.id, algorithm, mode)
     if reference is not None:
         g.connect(reference, 0, node.id, 0)
     if source is not None:
@@ -288,24 +292,25 @@ def offset_copy(path, source, lag, frames=6000, invert=False) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize("alignment", ["", "gcc_phat", "cross_correlation"])
+@pytest.mark.parametrize("algorithm, whiten", [("", ""), ("subsample", ""), ("subsample", "off")])
 @pytest.mark.parametrize("lag", [700, -300])
-def test_build_aligns_audio_to_the_reference(tmp_path, alignment, lag):
+def test_build_aligns_audio_to_the_reference(tmp_path, algorithm, whiten, lag):
     out = tmp_path / "out"
     out.mkdir()
     # Silence at the start, and room at the end, so the mix holds an exact copy and the best lag is exactly whole.
     stem = tone(tmp_path / "stem.wav", silent_start=500)
     g = Graph()
     node = add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, lag)))
-    g.set_value(node, "alignment", alignment)
+    set_alignment(g, node, algorithm)
+    g.set_value(node, "whiten", whiten)
     add_output(g, "Aligned", node)
-    if alignment == "":  # Auto corrects drift (Fast), which reports the speed and lag as found, unrounded
+    if algorithm == "":  # Auto corrects drift (Fast), which reports the speed and lag as found, unrounded
         g.set_setting("resampling", "exact")  # (High leaves out the top of the band, which this noise fills)
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
         "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Writing Aligned.wav"]  # inputs in order
     x = soundfile.read(stem, dtype="float64")[0]
-    if alignment == "":
+    if algorithm == "":
         result, expected = read(out / "Aligned.wav"), audio.shift(x, lag)
         n = min(len(result), len(expected))
         residual = np.sum((result[:n] - expected[:n]) ** 2) / np.sum(expected[:n] ** 2)
@@ -360,8 +365,8 @@ def drifted_copy(path, source, speed, lag) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize("mode, ppm", [("exhaustive", 0.01), ("", 0.1)])
-def test_align_corrects_clock_drift_by_default(tmp_path, mode, ppm):
+@pytest.mark.parametrize("algorithm, mode, ppm", [("drift", "exhaustive", 0.01), ("", "", 0.1)])  # ("": Auto, Fast)
+def test_align_corrects_clock_drift_by_default(tmp_path, algorithm, mode, ppm):
     """Fast (the default) and Exhaustive find the speed and lag; with Exact resampling either is warped exactly."""
     out = tmp_path / "out"
     out.mkdir()
@@ -369,7 +374,7 @@ def test_align_corrects_clock_drift_by_default(tmp_path, mode, ppm):
     g = Graph()
     g.set_setting("resampling", "exact")
     mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0))
-    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, drift=mode))
+    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, algorithm, mode))
     ok, _, lines = run(make_plan(g), out)
     assert ok
     # (warp cuts off the sinc tails past the file's end, so the copy isn't exact and the fit lands a hair away)
@@ -397,23 +402,9 @@ def test_clock_drift_is_rendered_by_soxr_unless_resampling_is_exact(tmp_path, mo
         out.mkdir()
         g = Graph()
         g.set_setting("resampling", resampling)
-        add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", mix), drift=""))
+        add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", mix), algorithm=""))
         ok, _, lines = run(make_plan(g), out)
         assert ok and calls == [used] and any(text.startswith("Sped Stem up by ") for _, text in lines)
-
-
-def test_correcting_clock_drift_ignores_whole_sample_precision(tmp_path):
-    out = tmp_path / "out"
-    out.mkdir()
-    stem = noise(tmp_path / "stem.wav", 3, frames=20000)
-    g = Graph()
-    mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.5))
-    node = add_align(g, add_input(g, "Stem", stem), mix, drift="")
-    g.set_value(node, "precision", "whole_sample")  # hidden while drift is corrected
-    add_output(g, "Aligned", node)
-    ok, _, lines = run(make_plan(g), out)
-    moved = [text for kind, text in lines if text.startswith("Moved the middle of Stem later by ")]
-    assert ok and len(moved) == 1 and abs(float(moved[0].split()[7]) - 300.5) < 1e-2
 
 
 def test_subtract_corrects_clock_drift_by_default(tmp_path):
@@ -427,7 +418,7 @@ def test_subtract_corrects_clock_drift_by_default(tmp_path):
     g = Graph()
     g.set_setting("resampling", "exact")
     add_output(g, "Vocals", add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
-                                         drift=""))
+                                         algorithm=""))
     ok, _, lines = run(make_plan(g), out)
     assert ok and any(text.startswith("Sped Instrumental up by ") for _, text in lines)
     result = read(out / "Vocals.wav")
@@ -450,9 +441,9 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     assert problems(g) == ['Output "Out" has nothing connected to it.']
 
 
-def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off", match="") -> int:
+def add_subtract(g: Graph, source: int | None, minus: int | None, align="", algorithm="subsample", match="") -> int:
     node = g.add_node("subtract", 250, 0)
-    set_drift(g, node.id, drift)
+    set_alignment(g, node.id, algorithm)
     if source is not None:
         g.connect(source, 0, node.id, 0)
     if minus is not None:
@@ -468,8 +459,8 @@ def noise(path, seed, frames=4410, data=None) -> str:
     return str(path)
 
 
-@pytest.mark.parametrize("alignment", ["gcc_phat", "cross_correlation"])
-def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignment):
+@pytest.mark.parametrize("whiten", ["", "off"])
+def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, whiten):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -479,7 +470,7 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignmen
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
     node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late))
-    g.set_value(node, "alignment", alignment)
+    g.set_value(node, "whiten", whiten)
     add_output(g, "Vocals", node)
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
@@ -494,8 +485,8 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignmen
     assert np.allclose(result[:len(vocals)], vocals, atol=0.01) and np.abs(result[len(vocals):]).max() < 0.01
 
 
-@pytest.mark.parametrize("alignment", ["gcc_phat", "cross_correlation"])
-def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, alignment):
+@pytest.mark.parametrize("whiten", ["", "off"])
+def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, whiten):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -504,9 +495,9 @@ def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, a
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), match="off")
-    g.set_value(node, "alignment", alignment)
-    g.set_value(node, "precision", "whole_sample")
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
+                        algorithm="whole_sample", match="off")
+    g.set_value(node, "whiten", whiten)
     add_output(g, "Vocals", node)
     ok, _, lines = run(make_plan(g), out)
     assert ok and (build.INFO, "Moved Instrumental earlier by 700 samples (15.873 ms).") in lines
@@ -718,7 +709,7 @@ def test_subtract_takes_away_every_minus_each_aligned_on_its_own(tmp_path):
                         add_input(g, "Drums", offset_copy(tmp_path / "late_drums.wav", drums, 700, invert=True)),
                         match="off")
     g.add_source(add_input(g, "Bass", offset_copy(tmp_path / "late_bass.wav", bass, 300)), 0, node)
-    g.set_value(node, "precision", "whole_sample")
+    set_alignment(g, node, "whole_sample")
     for output in range(3):
         add_output(g, "", node, src_output=output, y=100 * output)
     assert list(build.output_names(g).values()) == ["Master − Drums − Bass", "Drums aligned", "Bass aligned"]
@@ -1015,9 +1006,7 @@ def test_alignment_log_gives_milliseconds_at_the_project_rate(tmp_path):
     later = tmp_path / "later.wav"
     soundfile.write(later, np.concatenate((np.zeros((48, 2)), x)), 48000, subtype="DOUBLE")
     align = g.add_node("align", 240, 0).id
-    g.set_value(align, "alignment", "gcc_phat")  # (Auto would hide the settings below)
-    g.set_value(align, "drift", "off")
-    g.set_value(align, "precision", "whole_sample")
+    set_alignment(g, align, "whole_sample")
     g.connect(add_input(g, "Later", str(later), y=100), 0, align, 0)
     g.connect(add_input(g, "Stem", stem), 0, align, 1)
     add_output(g, "Out", align)

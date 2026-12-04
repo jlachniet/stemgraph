@@ -330,54 +330,81 @@ def test_pan_box_refuses_what_is_not_a_position(view, typed):
     assert field.box.validate(typed, 0)[0] != QValidator.Acceptable
 
 
-def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_ports_up(view):
+def test_unchecking_align_first_hides_the_alignment_settings_and_moves_the_ports_up(view):
     graph = Graph()
     song = graph.add_node("input", 0, 0)
     subtract = graph.add_node("subtract", 240, 0)
-    graph.set_value(subtract.id, "alignment", "gcc_phat")
+    graph.set_value(subtract.id, "alignment", "drift")
     graph.connect(song.id, 0, subtract.id, 0)
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[subtract.id]
-    check, algorithm, drift, match = item.fields  # Precision is hidden while drift is corrected
+    check, algorithm, mode, whiten, match = item.fields
     assert isinstance(check.widget(), CheckField) and check.widget().isChecked()
+    assert isinstance(whiten.widget(), CheckField) and whiten.widget().isChecked()
     assert isinstance(match.widget(), CheckField) and match.widget().isChecked()  # Match level, not hidden by Align
-    assert isinstance(drift.widget(), ChoiceField)
-    assert drift.widget().currentData(ChoiceField.SHORT_LABEL_ROLE) == "Fast"
+    assert algorithm.widget().currentText() == "Drift correction"
+    assert mode.widget().currentText() == "Fast"
     height, port_y = item.rect.height(), item.inputs[0].y()
     wire = scene.wire_items[Connection(song.id, 0, subtract.id, 0)]
 
     click(view, check.mapToScene(check.widget().rect().center()))  # on the label, not just the box
     assert graph.nodes[subtract.id].values["align"] == "off" and not check.widget().isChecked()
-    assert item.fields == [check, match] and not algorithm.isVisible() and not drift.isVisible()
-    assert item.rect.height() == height - 2 * GRID and item.inputs[0].y() == port_y - 2 * GRID
+    assert item.fields == [check, match]
+    assert not algorithm.isVisible() and not mode.isVisible() and not whiten.isVisible()
+    assert item.rect.height() == height - 3 * GRID and item.inputs[0].y() == port_y - 3 * GRID
     assert wire.path().pointAtPercent(1) == wire.mapFromScene(item.inputs[0].scenePos())
     assert scene.fields_in_order()[-2:] == [check, match]  # Tab skips the hidden fields
 
     scene.undo()  # rebuilds the node as it was
     item = scene.node_items[subtract.id]
-    assert len(item.fields) == 4 and item.rect.height() == height and item.fields[0].widget().isChecked()
+    assert len(item.fields) == 5 and item.rect.height() == height and item.fields[0].widget().isChecked()
 
 
-def test_choosing_no_drift_correction_shows_precision_below_it(view):
+def test_unchecking_whiten_stores_it_and_hides_nothing(view):
     graph = Graph()
     align = graph.add_node("align", 0, 0)
-    graph.set_value(align.id, "alignment", "gcc_phat")
+    graph.set_value(align.id, "alignment", "correlation")
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[align.id]
-    algorithm, drift, polarity = item.fields
-    field = drift.widget()
-    assert [field.itemText(i) for i in range(field.count())] == ["None", "Fast (default)", "Exhaustive"]
-    assert field.currentText() == "Fast (default)" and field.currentData(ChoiceField.SHORT_LABEL_ROLE) == "Fast"
-    height, drift_y = item.rect.height(), drift.y()
+    algorithm, precision, whiten, polarity = item.fields
+    assert whiten.widget().isChecked()
+    height = item.rect.height()
 
-    field.setCurrentIndex(field.findData("exhaustive"))
-    assert graph.nodes[align.id].values["drift"] == "exhaustive" and len(item.fields) == 3
-    field.setCurrentIndex(field.findData("off"))
-    assert graph.nodes[align.id].values["drift"] == "off"
-    assert len(item.fields) == 4 and item.fields[1] is drift and drift.y() == drift_y  # the box stays put
-    assert isinstance(item.fields[2].widget(), ChoiceField) and item.rect.height() == height + GRID
+    click(view, whiten.mapToScene(whiten.widget().rect().center()))
+    assert graph.nodes[align.id].values["whiten"] == "off" and not whiten.widget().isChecked()
+    assert item.fields == [algorithm, precision, whiten, polarity] and item.rect.height() == height
+
+
+def test_correlation_shows_its_precision_and_drift_correction_its_mode_below_it(view):
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    graph.set_value(align.id, "alignment", "correlation")
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    item = scene.node_items[align.id]
+    algorithm, precision, whiten, polarity = item.fields
+    # Better choices come later in a list, so the default, Sub-sample, isn't first and says it's the default.
+    assert [precision.widget().itemText(i) for i in range(precision.widget().count())] == [
+        "Whole sample", "Sub-sample (default)"]
+    assert precision.widget().currentData(ChoiceField.SHORT_LABEL_ROLE) == "Sub-sample"
+    height, algorithm_y, precision_y = item.rect.height(), algorithm.y(), precision.y()
+    precision.widget().setCurrentIndex(precision.widget().findData("whole_sample"))
+    assert graph.nodes[align.id].values["precision"] == "whole_sample" and len(item.fields) == 4
+
+    field = algorithm.widget()
+    field.setCurrentIndex(field.findData("drift"))
+    assert graph.nodes[align.id].values["alignment"] == "drift"
+    assert len(item.fields) == 4 and item.fields[0] is algorithm and algorithm.y() == algorithm_y  # the box stays put
+    mode = item.fields[1]
+    assert mode is not precision and mode.y() == precision_y and item.rect.height() == height  # in its place
+    assert [mode.widget().itemText(i) for i in range(mode.widget().count())] == ["Fast", "Exhaustive"]
+    mode.widget().setCurrentIndex(mode.widget().findData("exhaustive"))
+    assert graph.nodes[align.id].values["drift"] == "exhaustive" and len(item.fields) == 4
+
+    field.setCurrentIndex(field.findData("correlation"))
+    assert item.fields[1] is precision and precision.widget().currentData() == "whole_sample"
 
 
 def test_alignment_settings_show_once_an_algorithm_is_chosen_by_name(view):
@@ -390,20 +417,21 @@ def test_alignment_settings_show_once_an_algorithm_is_chosen_by_name(view):
     field = proxy.widget()
     # The opened list says Auto is the default settings, and a separator sets it apart from the others.
     assert [field.itemText(i) for i in range(field.count())] == [
-        "Auto (GCC-PHAT, defaults)", "", "GCC-PHAT", "Correlation"]
+        "Auto (Drift correction, defaults)", "", "Correlation", "Drift correction"]
     assert field.currentData(ChoiceField.SHORT_LABEL_ROLE) == "Auto"
     height = item.rect.height()
 
-    field.setCurrentIndex(field.findData("gcc_phat"))
-    assert len(item.fields) == 3 and item.rect.height() == height + 2 * GRID
-    drift = item.fields[1].widget()
-    drift.setCurrentIndex(drift.findData("off"))
-    assert graph.nodes[align.id].values["drift"] == "off" and len(item.fields) == 4
+    field.setCurrentIndex(field.findData("drift"))
+    assert len(item.fields) == 4 and item.rect.height() == height + 3 * GRID
+    item.fields[1].widget().setCurrentIndex(1)  # Exhaustive
+    item.fields[2].widget().click()  # Whiten
+    assert graph.nodes[align.id].values["drift"] == "exhaustive" and graph.nodes[align.id].values["whiten"] == "off"
 
-    field.setCurrentIndex(field.findData(""))  # resets the settings, which choosing GCC-PHAT shows again
+    field.setCurrentIndex(field.findData(""))  # resets the settings, which choosing drift correction shows again
     assert graph.nodes[align.id].values == {"alignment": ""} and item.fields == [proxy]
-    field.setCurrentIndex(field.findData("gcc_phat"))
-    assert drift.currentData() == "" and len(item.fields) == 3
+    field.setCurrentIndex(field.findData("drift"))
+    assert item.fields[1].widget().currentData() == "" and item.fields[2].widget().isChecked()
+    assert len(item.fields) == 4
 
 
 @pytest.mark.parametrize("key", NODE_TYPES)

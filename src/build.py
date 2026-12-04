@@ -24,12 +24,11 @@ import mvsep
 import remote
 import strings
 from graph import (
-    CROSS_CORRELATION,
+    DRIFT,
     EXHAUSTIVE,
     KEEP,
     LEFT,
     MID_SIDE,
-    NO_DRIFT,
     PAN_RANGE,
     RATES,
     RIGHT,
@@ -620,12 +619,12 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
 
     def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
                   match: bool) -> None:
-        phat = node.choice("alignment") != CROSS_CORRELATION
-        mode = node.choice("drift")
-        subsample = mode != NO_DRIFT or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
+        phat = node.is_on("whiten")
+        mode = node.choice("drift") if node.choice("alignment") == DRIFT else None
+        subsample = node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden with drift correction)
         # Steps that can take over a minute on a song of a few minutes: the exhaustive drift search, and GCC-PHAT's
         # sub-sample search over the whole file.
-        slow = mode == EXHAUSTIVE or (mode == NO_DRIFT and phat and subsample)
+        slow = mode == EXHAUSTIVE or (mode is None and phat and subsample)
         notes = ((WARNING, strings.LOG_SLOW),) if slow else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
@@ -989,14 +988,14 @@ def _match(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
 
 
 def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
-           subsample: bool, match: bool, mode: str, quality: str | None):
-    """Align source to reference. `mode` is the Drift correction choice; a change of speed is done by soxr at `quality`,
-    or exactly for None (see SOXR_QUALITY)."""
+           subsample: bool, match: bool, mode: str | None, quality: str | None):
+    """Align source to reference. `mode` is the Drift mode choice, None without drift correction; a change of speed
+    is done by soxr at `quality`, or exactly for None (see SOXR_QUALITY)."""
     def action(ctx: Context) -> list:
         x, b = ctx.store[source], ctx.store[reference]
         unsure = False
         try:
-            if mode == NO_DRIFT:
+            if mode is None:
                 speed = 1.0
                 lag, sign = audio.find_offset(x, b, phat, ctx.cancelled, subsample)
             elif mode == EXHAUSTIVE and quality is None:
