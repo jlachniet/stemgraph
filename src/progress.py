@@ -1,4 +1,5 @@
-"""The build progress window: the current step, "Step 3 of 7", and a log. The build runs on a background thread."""
+"""The build progress window: the current step, "Step 3 of 7", and a log. The build runs on a background
+thread."""
 
 import html
 import threading
@@ -15,6 +16,7 @@ LOG_COLORS = {
     build.INFO: TEXT.name(),
     build.WARNING: "#ffca16",  # amber-11 (Radix dark)
     build.ERROR: "#ff9592",    # red-11 (Radix dark)
+    build.DONE: "#3dd68c",     # green-11 (Radix dark)
 }
 LOG_STYLE = f"""
 QPlainTextEdit {{
@@ -31,22 +33,23 @@ class BuildThread(QThread):
     logged = Signal(str, str)  # kind, text
     finished_build = Signal(bool)  # True if every file was written
 
-    def __init__(self, plan: build.Plan, folder: str) -> None:
+    def __init__(self, plan: build.Plan, folder: str, token: str | None = None) -> None:
         super().__init__()
         self.plan = plan
         self.folder = folder
+        self.token = token
         self.cancel_requested = threading.Event()
 
     def run(self) -> None:
         ok = build.run(self.plan, self.folder, self.step_started.emit, self.logged.emit,
-                       self.cancel_requested.is_set)
+                       self.cancel_requested.is_set, self.token)
         self.finished_build.emit(ok)
 
 
 class ProgressDialog(QDialog):
     """Runs a build and shows its progress. Esc and ✕ cancel while it runs, and close it afterwards."""
 
-    def __init__(self, parent, plan: build.Plan, folder: str, title: str) -> None:
+    def __init__(self, parent, plan: build.Plan, folder: str, title: str, token: str | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.folder = folder
@@ -84,7 +87,7 @@ class ProgressDialog(QDialog):
         layout.addWidget(self.buttons)
         self._show_count(0)
 
-        self.thread = BuildThread(plan, folder)
+        self.thread = BuildThread(plan, folder, token)
         self.thread.step_started.connect(self._step_started)
         self.thread.logged.connect(self._logged)
         self.thread.finished_build.connect(self._finished)

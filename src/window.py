@@ -18,7 +18,10 @@ from PySide6.QtWidgets import (
 )
 
 import build
+import credentials
+import paid
 import strings
+from catalog import catalog, data_folder
 from editor import (
     DRAG,
     EDIT,
@@ -33,7 +36,8 @@ from editor import (
 from graph import Graph
 from progress import ProgressDialog
 from project import EXTENSION, ProjectError, ViewState, load, save, snapshot
-from welcome import AboutPanel, Panel, ProjectSettingsPanel, StartPanel
+from separations import Index, SeparationCache, SeparationStore
+from welcome import AboutPanel, Panel, ProjectSettingsPanel, SettingsPanel, StartPanel
 
 PROJECT_FILTER = strings.PROJECT_FILTER.format(extension=EXTENSION)
 OPEN_FILTER = PROJECT_FILTER + ";;" + strings.ALL_FILES_FILTER  # loading checks the contents, so any file will do
@@ -123,6 +127,11 @@ def _path_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path)).replace("\\", "/")
 
 
+def separation_store() -> SeparationStore:
+    """The per-user store of MVSEP separations made on this computer (see separations.py)."""
+    return SeparationStore(os.path.join(data_folder(), "separations"))
+
+
 class MainWindow(QMainWindow):
     recent_changed = Signal()  # the recent files list changed
 
@@ -130,6 +139,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.panel: Panel | None = None  # the start, About or Project Settings panel, while one is open
         self.path: str | None = None  # the open project file; None while untitled
+        self.store = separation_store()
+        self.store.prune()
+        self.separations = SeparationCache(self.store)  # the open project's MVSEP separations
         self.view = EditorView(Graph())
         self.view.scene_replaced.connect(self._watch_scene)
         self.setCentralWidget(self.view)
@@ -155,6 +167,7 @@ class MainWindow(QMainWindow):
         self._action(menu, strings.MENU_SAVE_AS, "Ctrl+Shift+S", self.save_as)
         menu.addSeparator()
         self._action(menu, strings.MENU_PROJECT_SETTINGS, "Ctrl+,", self.show_project_settings)
+        self._action(menu, strings.MENU_SETTINGS, "", self.show_settings)
         self.build_action = self._action(menu, strings.MENU_BUILD_ACTION, "Ctrl+B", self.build)
         menu.addSeparator()
         self._action(menu, strings.MENU_EXIT, "Ctrl+Q", self.close)
@@ -261,7 +274,7 @@ class MainWindow(QMainWindow):
         self._update_edit_actions()
 
     def is_modified(self) -> bool:
-        return snapshot(self.view.scene().graph) != self._saved
+        return snapshot(self.view.scene().graph) != self._saved or self.separations.dirty
 
     def _display_name(self) -> str:
         return Path(self.path).stem if self.path else strings.UNTITLED
@@ -270,11 +283,12 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(strings.WINDOW_TITLE.format(name=self._display_name(), app=strings.APP_NAME))
         self.setWindowModified(self.is_modified())
 
-    def _show(self, graph: Graph, view: ViewState, path: str | None) -> None:
-        """Make `graph` the open project, saved at `path`."""
+    def _show(self, graph: Graph, view: ViewState, path: str | None, index: Index | None = None) -> None:
+        """Make `graph` the open project, saved at `path` with the separations `index`."""
         self._close_panel()
         self.view.set_graph(graph, view)
         self.path = path
+        self.separations = SeparationCache(self.store, path, index)
         self._saved = snapshot(graph)
         self._export_dir = None
         self._update_title()
@@ -294,7 +308,7 @@ class MainWindow(QMainWindow):
         else:
             event.ignore()
 
-    # --- Start, About and Project Settings panels ---
+    # --- Start, About, Project Settings and Settings panels ---
 
     def show_start(self) -> None:
         """Show the start panel: New, Open… and the recent projects. Closed once a project is started or opened."""
@@ -305,6 +319,9 @@ class MainWindow(QMainWindow):
 
     def show_project_settings(self) -> None:
         self._open_panel(ProjectSettingsPanel(self))
+
+    def show_settings(self) -> None:
+        self._open_panel(SettingsPanel(self))
 
     def _open_panel(self, panel: Panel) -> None:
         self._close_panel()
@@ -386,12 +403,12 @@ class MainWindow(QMainWindow):
 
     def _open_path(self, path: str) -> None:
         try:
-            graph, view = load(path)
+            graph, view, index = load(path)
         except (ProjectError, OSError) as error:
             reason = error if isinstance(error, ProjectError) else (error.strerror or error)
             show_error(self, strings.CANT_OPEN.format(file=Path(path).name, reason=reason))
             return
-        self._show(graph, view, path)
+        self._show(graph, view, path, index)
         self._add_recent(path)
 
     def save(self) -> bool:
@@ -413,7 +430,11 @@ class MainWindow(QMainWindow):
     def _save_to(self, path: str) -> bool:
         graph = self.view.scene().graph
         try:
-            save(graph, self.view.view_state(), path)
+            QApplication.setOverrideCursor(Qt.WaitCursor)  # copying the separations' stems can take a moment
+            try:
+                save(graph, self.view.view_state(), path, self.separations)
+            finally:
+                QApplication.restoreOverrideCursor()
         except OSError as error:
             show_error(self, strings.CANT_SAVE.format(file=Path(path).name, reason=error.strerror or error))
             return False
@@ -430,18 +451,28 @@ class MainWindow(QMainWindow):
     # --- Build ---
 
     def build(self) -> None:
-        """Check the graph, ask where to export, confirm replacing files, then build with a progress window."""
+        """Check the graph, ask where to export, confirm replacing files and paying for separations, then build with
+        a progress window."""
         try:
-            plan = build.make_plan(self.view.scene().graph)
+            token = credentials.get_key()
+        except credentials.KeyStoreError:
+            token = None  # then a build that needs it says so
+        QApplication.setOverrideCursor(Qt.WaitCursor)  # separating an Input reads its whole file, to find it saved
+        try:
+            plan = build.make_plan(self.view.scene().graph, catalog(), self.separations, bool(token))
         except build.BuildProblems as error:
+            QApplication.restoreOverrideCursor()
             listed = "\n".join(strings.PROBLEM_ITEM.format(problem=p) for p in error.problems)
             show_error(self, strings.CANT_BUILD_YET.format(problems=listed))
             return
+        QApplication.restoreOverrideCursor()
         folder = choose_export_folder(self, self._export_dir_start())
         if not folder:
             return
         existing = build.existing_files(plan, folder)
         if existing and not ask_to_replace(self, existing):
+            return
+        if plan.credits and not paid.confirm(self, plan, token):
             return
         self._export_dir = folder
         if self.path:
@@ -452,10 +483,25 @@ class MainWindow(QMainWindow):
         self.build_action.setEnabled(False)
         self.view.build_button.setEnabled(False)
         try:
-            ProgressDialog(self, plan, folder, strings.PROGRESS_TITLE.format(name=self._display_name())).exec()
+            ProgressDialog(self, plan, folder, strings.PROGRESS_TITLE.format(name=self._display_name()),
+                           token).exec()
         finally:
             self.build_action.setEnabled(True)
             self.view.build_button.setEnabled(True)
+            self._use_separations(plan)
+
+    def _use_separations(self, plan: build.Plan) -> None:
+        """Keep, for saving, each separation a build got: even a failed build may have paid for some. Give each
+        MVSEP node the outputs its separation really returned, and remember them for its model and options."""
+        scene = self.view.scene()
+        for node_id, key in plan.separations.items():
+            separation = self.separations.get(key)
+            if node_id in scene.graph.nodes and separation:
+                self.separations.use(node_id, key)
+                returned = list(separation.outputs.items())
+                catalog().learn(separation.model, separation.options, returned)
+                scene.use_returned_outputs(node_id, returned)
+        self._update_title()
 
     def _export_dir_start(self) -> str:
         """Where the export folder prompt starts: the folder this project was last built to, if it still exists;

@@ -127,8 +127,8 @@ def _ranges(count: int, unit: int, least: int = 1) -> list[tuple[int, int]]:
 
 # --- Reading ---
 
-def info(path: str) -> tuple[int, int]:
-    """(sample rate, channel count) of an audio file.
+def info(path: str) -> tuple[int, int, int]:
+    """(sample rate, channel count, frame count) of an audio file.
 
     Raises AudioError if it can't be read as audio, which includes files with no samples.
     """
@@ -138,26 +138,27 @@ def info(path: str) -> tuple[int, int]:
         details = None
     if details is None or details.frames <= 0:
         raise AudioError(strings.AUDIO_UNREADABLE.format(file=Path(path).name))
-    return details.samplerate, details.channels
+    return details.samplerate, details.channels, details.frames
 
 
-def read(path: str) -> tuple[np.ndarray, int, int]:
+def read(path, name: str | None = None) -> tuple[np.ndarray, int, int]:
     """Read an audio file as float64 stereo. Returns (frames × 2 array, sample rate, channels in the file).
 
-    Mono files are copied to both channels. Raises AudioError for unreadable files (including files with no
-    samples) or more than 2 channels.
+    `path` may also be a file opened in binary, which errors call `name`. Mono files are copied to both channels.
+    Raises AudioError for unreadable files (including files with no samples) or more than 2 channels.
     """
+    name = name or Path(path).name
     try:
         data, rate = soundfile.read(path, dtype="float64", always_2d=True)
     except (soundfile.LibsndfileError, RuntimeError, OSError):
         data = None
     if data is None or len(data) == 0:
-        raise AudioError(strings.AUDIO_UNREADABLE.format(file=Path(path).name))
+        raise AudioError(strings.AUDIO_UNREADABLE.format(file=name))
     channels = data.shape[1]
     if channels == 1:
         data = np.repeat(data, 2, axis=1)
     elif channels != 2:
-        raise AudioError(strings.AUDIO_TOO_MANY_CHANNELS.format(file=Path(path).name, channels=channels))
+        raise AudioError(strings.AUDIO_TOO_MANY_CHANNELS.format(file=name, channels=channels))
     return np.ascontiguousarray(data), rate, channels
 
 

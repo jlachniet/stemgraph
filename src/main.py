@@ -5,6 +5,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QIcon, QWindow
 from PySide6.QtWidgets import QApplication
 
+from catalog import catalog
 from editor import MENU_STYLE
 from window import MainWindow
 
@@ -46,6 +47,8 @@ app.setStyleSheet(MENU_STYLE)
 if sys.platform == "win32":
     menu_window_style = MenuWindowStyle()
     app.installEventFilter(menu_window_style)
+catalog().load_saved()  # MVSEP's models as last fetched, for MVSEP nodes, until a fresh list arrives
+catalog().refresh()
 window = MainWindow()
 window.resize(1200, 800)
 window.show()

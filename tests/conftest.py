@@ -3,9 +3,15 @@ import os
 # Draw windows offscreen so the Qt tests don't flash windows up or need a display. Set before Qt is imported.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import keyring  # noqa: E402
+import keyring.backend  # noqa: E402
+import keyring.errors  # noqa: E402
 import pytest  # noqa: E402
-from PySide6.QtCore import QSettings  # noqa: E402
+from PySide6.QtCore import QSettings, QStandardPaths  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+
+# Per-user data (such as the store of MVSEP separations) goes to a test folder, never the real one.
+QStandardPaths.setTestModeEnabled(True)
 
 
 @pytest.fixture(scope="session")
@@ -17,3 +23,54 @@ def qapp() -> QApplication:
 def isolated_settings(tmp_path):
     """Give every test its own settings file, so tests never see or change the real recent files."""
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "settings"))
+
+
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    """A password store that lives only as long as a test."""
+
+    priority = 1
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.passwords: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service, username):
+        return self.passwords.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.passwords[(service, username)] = password
+
+    def delete_password(self, service, username):
+        if self.passwords.pop((service, username), None) is None:
+            raise keyring.errors.PasswordDeleteError("none saved")
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring():
+    """Keep API keys in memory, never in the real password store."""
+    previous = keyring.get_keyring()
+    store = MemoryKeyring()
+    keyring.set_keyring(store)
+    yield store
+    keyring.set_keyring(previous)
+
+
+@pytest.fixture(autouse=True)
+def fresh_catalog():
+    """Every test starts with MVSEP's models unknown, as before the first fetch; none is fetched."""
+    import catalog
+    catalog._catalog = None
+    yield
+    catalog._catalog = None
+
+
+@pytest.fixture
+def models(qapp):
+    """MVSEP's models, from a saved copy of its list (tests/fixtures/mvsep_algorithms.json)."""
+    import json
+    from pathlib import Path
+
+    import catalog
+    data = json.loads((Path(__file__).parent / "fixtures" / "mvsep_algorithms.json").read_text(encoding="utf-8"))
+    catalog.catalog().set_data(data)
+    return catalog.catalog()

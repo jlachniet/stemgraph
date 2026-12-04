@@ -1,6 +1,7 @@
-"""The start window shown at launch (New, Open…, recent projects), the About window and the Project Settings window.
+"""The start window shown at launch (New, Open…, recent projects), the About window, the Project Settings window and
+the Settings window (the MVSEP API key).
 
-All three are panels floating over the middle of the main window, not separate windows: Esc or a click anywhere else in
+All four are panels floating over the middle of the main window, not separate windows: Esc or a click anywhere else in
 the main window closes them, and Tab cycles through their own controls only.
 """
 
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -29,6 +31,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import credentials
+import mvsep
 import strings
 from editor import (
     FIELD_BACKGROUND,
@@ -47,12 +51,17 @@ from editor import (
     load_icon,
 )
 from graph import SETTINGS
+from tasks import Task
 
 LOCKUP = Path(__file__).parent.parent / "assets" / "lockup.svg"
 GITHUB_URL = "https://github.com/jlachniet/stemgraph"
 LICENSE_URL = GITHUB_URL + "/blob/main/LICENSE"
 # Links in strings.THIRD_PARTY, by field name, in the order they're shown
 THIRD_PARTY_URLS = {
+    "keyring": "https://github.com/jaraco/keyring",
+    "jaraco": "https://github.com/jaraco",
+    "more_itertools": "https://github.com/more-itertools/more-itertools",
+    "pywin32_ctypes": "https://github.com/enthought/pywin32-ctypes",
     "numpy": "https://numpy.org/",
     "soundfile": "https://github.com/bastibe/python-soundfile",
     "libsndfile": "https://libsndfile.github.io/libsndfile/",
@@ -635,3 +644,148 @@ class ProjectSettingsPanel(Panel):
     def open(self) -> None:
         super().open()
         next(iter(self.fields.values())).setFocus(Qt.OtherFocusReason)
+
+
+# --- Settings ---
+
+
+class SettingsPanel(Panel):
+    """Settings that aren't the project's: the MVSEP API key, kept in the system's password store (see
+    credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance."""
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        width = SETTINGS_WIDTH - 2 * PANEL_MARGIN
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
+        layout.setSpacing(0)
+        layout.addWidget(QLabel(strings.SETTINGS_HEADING))
+        layout.addSpacing(16)
+
+        row = QHBoxLayout()
+        row.setSpacing(SETTINGS_CAPTION_GAP)
+        row.addWidget(QLabel(strings.API_KEY_CAPTION))
+        self.key_field = QLineEdit()
+        self.key_field.setEchoMode(QLineEdit.Password)
+        self.key_field.setStyleSheet(FIELD_STYLE)
+        self.key_field.setFixedHeight(GRID)
+        self.key_field.textChanged.connect(self._update_buttons)
+        self.key_field.returnPressed.connect(self.save_key)
+        row.addWidget(self.key_field, 1)
+        layout.addLayout(row)
+        layout.addSpacing(8)
+        help_text = html.escape(strings.API_KEY_HELP, quote=False).format(link=_link(mvsep.KEY_URL), end="</a>")
+        self.help = muted_label(help_text, rich=True)
+        fit_height(self.help, width)
+        layout.addWidget(self.help)
+        layout.addSpacing(8)
+        self.status = muted_label("")
+        self.status.setWordWrap(True)
+        self.status.setFixedWidth(width)
+        layout.addWidget(self.status)
+
+        layout.addSpacing(24)
+        buttons = QHBoxLayout()
+        self.remove_button = self._button(strings.API_KEY_REMOVE, self.remove_key)
+        self.save_button = self._button(strings.API_KEY_SAVE, self.save_key)
+        self.close_button = self._button(strings.SETTINGS_CLOSE, self.dismiss)
+        buttons.addWidget(self.remove_button)
+        buttons.addStretch()
+        buttons.addWidget(self.save_button)
+        buttons.addWidget(self.close_button)
+        layout.addLayout(buttons)
+        self.setFixedWidth(SETTINGS_WIDTH)
+
+        self.task: Task | None = None
+        try:
+            key = credentials.get_key()
+        except credentials.KeyStoreError as error:
+            key = None
+            self._show_status(str(error))
+        self._show_saved(key)
+        if key:
+            self._check(key, save=False)
+
+    @staticmethod
+    def _button(text: str, slot) -> PanelButton:
+        button = PanelButton(text)
+        button.setObjectName("ok")
+        button.setFocusPolicy(Qt.TabFocus)
+        button.clicked.connect(slot)
+        return button
+
+    def _show_saved(self, key: str | None) -> None:
+        """Show whether a key is saved: only as "Saved (ends in abcd)" in the empty box, never the key itself."""
+        self.saved = bool(key)
+        if key:
+            hint = credentials.hint(key)
+            self.key_field.setPlaceholderText(strings.API_KEY_SAVED_PLACEHOLDER.format(hint=hint) if hint
+                                              else strings.API_KEY_SAVED_PLACEHOLDER_SHORT)
+        else:
+            self.key_field.setPlaceholderText(strings.API_KEY_PLACEHOLDER)
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        busy = self.task is not None
+        self.save_button.setEnabled(bool(self.key_field.text().strip()) and not busy)
+        self.remove_button.setEnabled(self.saved and not busy)
+
+    def _show_status(self, text: str) -> None:
+        self.status.setText(text)
+        self.status.setFixedHeight(self.status.heightForWidth(self.status.width()))
+        if self.isVisible():
+            self.setFixedSize(self.width(), self.sizeHint().height())
+            self.place()
+
+    def save_key(self) -> None:
+        key = self.key_field.text().strip()
+        if key and self.task is None:
+            self._check(key, save=True)
+
+    def _check(self, key: str, save: bool) -> None:
+        """Check a key with MVSEP, and show its account; if `save`, save it unless MVSEP turns it down."""
+        self._show_status(strings.API_KEY_CHECKING)
+        self.task = Task(lambda: mvsep.account(key))
+        self.task.finished.connect(lambda account, error: self._checked(key, save, account, error))
+        self.task.start()
+        self._update_buttons()
+
+    def _checked(self, key: str, save: bool, account, error) -> None:
+        self.task = None
+        if isinstance(error, mvsep.AuthError):
+            self._show_status(str(error))
+            self._update_buttons()
+            return
+        if save:
+            try:
+                credentials.set_key(key)
+            except credentials.KeyStoreError as store_error:
+                self._show_status(str(store_error))
+                self._update_buttons()
+                return
+            self.key_field.clear()
+            self._show_saved(key)
+        if error is not None:
+            reason = error if isinstance(error, mvsep.MvsepError) else strings.MVSEP_BAD_REPLY
+            self._show_status(strings.API_KEY_SAVED_UNCHECKED.format(reason=reason))
+        else:
+            premium = strings.PREMIUM_ON if account.premium else strings.PREMIUM_OFF
+            template = strings.API_KEY_ACCOUNT if account.name else strings.API_KEY_ACCOUNT_NO_NAME
+            self._show_status(template.format(name=account.name, credits=account.credits, premium=premium))
+        self._update_buttons()
+
+    def remove_key(self) -> None:
+        try:
+            credentials.delete_key()
+        except credentials.KeyStoreError as error:
+            self._show_status(str(error))
+            return
+        self._show_saved(None)
+        self._show_status(strings.API_KEY_REMOVED)
+
+    def tab_order(self) -> list[QWidget]:
+        return [self.key_field, self.help, self.remove_button, self.save_button, self.close_button]
+
+    def open(self) -> None:
+        super().open()
+        self.key_field.setFocus(Qt.OtherFocusReason)

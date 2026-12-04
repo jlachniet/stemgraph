@@ -378,3 +378,68 @@ def test_add_source_appends_and_skips_what_is_already_connected():
     assert graph.add_source(a, 0, mix) is None  # already feeds it
     assert graph.add_source(mix, 0, mix) is None
     assert len(graph.sources(mix)) == 2
+
+
+# --- Dynamic outputs (Separate) ---
+
+
+def separated(graph: Graph, outputs):
+    node = graph.add_node("mvsep", 0, 0)
+    graph.set_outputs(node.id, outputs)
+    return node
+
+
+def test_dynamic_outputs_set_the_ports():
+    graph = Graph()
+    node = separated(graph, [("vocals", "Vocals"), ("instrum", "Instrumental")])
+    assert node.output_labels() == ("Vocals", "Instrumental")
+    out = graph.add_node("output", 240, 0)
+    assert graph.can_connect(node.id, 1, out.id, 0) and not graph.can_connect(node.id, 2, out.id, 0)
+    with pytest.raises(ValueError):
+        graph.set_outputs(node.id, [("a", "A"), ("a", "Again")])
+    with pytest.raises(ValueError):
+        graph.set_outputs(node.id, [("../x", "X")])
+    with pytest.raises(ValueError):
+        graph.set_outputs(out.id, [("a", "A")])
+
+
+def test_wires_follow_their_output_s_key():
+    graph = Graph()
+    node = separated(graph, [("vocals", "Vocals"), ("instrum", "Instrumental"), ("other", "Other")])
+    vocals, instrum = graph.add_node("output", 240, 0), graph.add_node("output", 240, 96)
+    mix = graph.add_node("mix", 240, 192)
+    graph.connect(node.id, 0, vocals.id, 0)
+    graph.connect(node.id, 1, instrum.id, 0)
+    graph.connect(node.id, 2, mix.id, 0)
+    graph.connect(node.id, 0, mix.id, 1)
+    graph.set_outputs(node.id, [("instrum", "Instrumental"), ("vocals", "Vocals")])
+    assert graph.sources(vocals.id) == [Connection(node.id, 1, vocals.id, 0)]
+    assert graph.sources(instrum.id) == [Connection(node.id, 0, instrum.id, 0)]
+    # "other" is gone, so its wire into the Mix is too, and the Mix's inputs close up.
+    assert graph.sources(mix.id) == [Connection(node.id, 1, mix.id, 0)]
+
+
+def test_dynamic_outputs_are_part_of_the_state_and_copies():
+    graph = Graph()
+    node = separated(graph, [("vocals", "Vocals")])
+    graph.set_value(node.id, "model", "40")
+    before = graph.state()
+    graph.set_outputs(node.id, [("vocals", "Vocals"), ("instrum", "Instrumental")])
+    after = graph.state()
+    assert after != before
+    graph.set_state(before)
+    assert graph.nodes[node.id].outputs == (("vocals", "Vocals"),)
+
+    graph.set_state(after)
+    piece = load_fragment(graph.fragment([node.id]))
+    assert piece.nodes[node.id].outputs == (("vocals", "Vocals"), ("instrum", "Instrumental"))
+    (new_id,) = graph.paste(piece, 480, 0)
+    assert graph.nodes[new_id].outputs == graph.nodes[node.id].outputs
+    assert graph.nodes[new_id].values["model"] == "40"
+
+
+@pytest.mark.parametrize("outputs", ["vocals", [["vocals"]], [["vocals", 1]], [["a/b", "A"]]])
+def test_fragments_with_invalid_outputs_are_refused(outputs):
+    data = {"format": "stemgraph-nodes", "nodes": [{"id": 1, "type": "mvsep", "x": 0, "y": 0, "values": {},
+                                                     "outputs": outputs}], "connections": []}
+    assert load_fragment(data) is None

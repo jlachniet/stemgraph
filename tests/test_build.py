@@ -145,7 +145,7 @@ def test_unreadable_and_surround_files_are_problems(tmp_path):
     add_output(g, "A", add_input(g, "", str(text)))
     add_output(g, "B", add_input(g, "Surround", tone(tmp_path / "surround.wav", channels=6)))
     assert problems(g) == [
-        'Input "notes.wav": notes.wav couldn\'t be read as audio.',
+        'Input "notes": notes.wav couldn\'t be read as audio.',  # a blank name shows as on the canvas
         'Input "Surround": surround.wav has too many channels: (has 6, expected 1 or 2)',
     ]
 
@@ -636,7 +636,7 @@ def test_build_writes_the_split(tmp_path):
     ok, labels, lines = run(make_plan(g), out)
     assert ok
     assert [i for i, _ in labels] == [0, 1, 2, 3]
-    assert lines[-1] == (build.INFO, f"Done. Wrote 2 files to {out}.")
+    assert lines[-1] == (build.DONE, f"Done. Wrote 2 files to {out}.")
     assert sorted(os.listdir(out)) == ["Mid.wav", "Side.wav"]  # and no temporary files left
 
     source = soundfile.read(path, dtype="float64")[0]

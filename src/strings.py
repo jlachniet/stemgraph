@@ -18,6 +18,7 @@ NODE_INVERT = "Invert"
 NODE_MIX = "Mix"
 NODE_ALIGN = "Align"
 NODE_SUBTRACT = "Subtract"
+NODE_MVSEP = "MVSEP"
 PORT_AUDIO = "audio"
 PORT_REFERENCE = "reference"
 PORT_MINUS = "minus"
@@ -65,6 +66,19 @@ POLARITY_MATCH_TIP = "Matches the polarity of the reference"
 POLARITY_KEEP_TIP = "Keeps the polarity as is"
 ALIGN_FIRST = "Align first"  # a Subtract's checkbox
 ALIGN_FIRST_TIP = "Align the audio before subtracting"
+CATEGORY_CAPTION = "Category:"  # an MVSEP node's model group
+MODEL_CAPTION = "Model:"
+OPTION_CAPTION = "{label}:"  # an MVSEP model's option, captioned with MVSEP's name for it
+CHOOSE_CATEGORY = "Choose…"
+CHOOSE_MODEL = "Choose a category first"
+PAID_TAG = "Paid"  # on an MVSEP node's title bar
+PAID_TIP = ("Running this node on MVSEP costs credits from your MVSEP account. Each build that runs it shows the "
+            "cost and asks you to confirm first; a result from an earlier build is reused.")
+MVSEP_MODELS_LOADING = "Loading MVSEP models…"
+MVSEP_MODELS_UNAVAILABLE = "Couldn't load MVSEP's models."
+MODEL_REMOVED = "{name} (no longer offered)"
+MODEL_REMOVED_TIP = ("MVSEP no longer offers this model. A build can still use its result if it has been run before; "
+                     "otherwise, choose another model.")
 ADD_INPUT = "Add input"  # the empty input below a Mix's connected ones
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
@@ -136,6 +150,7 @@ MENU_ZOOM_TO_FIT = "Zoom to &Fit"
 MENU_EDIT_MODE = "&Edit Mode"
 MENU_DRAG_MODE = "&Drag Mode"
 MENU_PROJECT_SETTINGS = "&Project Settings…"
+MENU_SETTINGS = "Se&ttings…"
 MENU_BUILD_ACTION = "&Build…"
 RECENT_ITEM = "{number} {name}"
 RECENT_ITEM_FOLDER = "{name} ({folder})"  # when two recent projects have the same name
@@ -169,6 +184,8 @@ ABOUT_THIRD_PARTY_HEADING = "Third-party credits"
 #   <month> <year>, doi: <doi>."). Link the title (inside the quotation marks) to the paper's free arXiv page,
 #   https://arxiv.org/abs/<id>, or to https://doi.org/<doi> if it isn't on arXiv.
 THIRD_PARTY_SOFTWARE = [
+    "{keyring}keyring{end}, MIT license, with {jaraco}jaraco.classes, jaraco.context and jaraco.functools{end}, MIT "
+    "license, {more_itertools}more-itertools{end}, MIT license, and {pywin32_ctypes}pywin32-ctypes{end}, BSD license",
     "{numpy}NumPy{end}, BSD license",
     "{soundfile}python-soundfile{end}, BSD license, with {libsndfile}libsndfile{end}, LGPL v2.1",
     "{soxr}python-soxr{end}, LGPL v2.1, with {libsoxr}libsoxr{end}, LGPL v2.1, and {pffft}PFFFT{end}, FFTPACK license",
@@ -238,6 +255,40 @@ UNKNOWN_NODE = "The file contains an unknown type of node: {type}."
 AUDIO_UNREADABLE = "{file} couldn't be read as audio."
 AUDIO_TOO_MANY_CHANNELS = "{file} has too many channels: (has {channels}, expected 1 or 2)"
 
+# --- Settings ---
+
+SETTINGS_HEADING = "Settings"
+SETTINGS_CLOSE = "Close"
+API_KEY_CAPTION = "MVSEP API key:"
+API_KEY_PLACEHOLDER = "Paste your key"
+API_KEY_SAVED_PLACEHOLDER = "Saved (ends in {hint})"
+API_KEY_SAVED_PLACEHOLDER_SHORT = "Saved"
+# Rich text: {link} opens a link to MVSEP's API key page and {end} closes it
+API_KEY_HELP = ("Using MVSEP costs credits from your MVSEP account. Get your API key at "
+                "{link}mvsep.com/user-api{end}.")
+API_KEY_SAVE = "Save"
+API_KEY_REMOVE = "Remove"
+API_KEY_CHECKING = "Checking your MVSEP account…"
+API_KEY_ACCOUNT = "MVSEP account {name}: {credits} credits. Premium is {premium}."
+API_KEY_ACCOUNT_NO_NAME = "MVSEP account: {credits} credits. Premium is {premium}."
+PREMIUM_ON = "on"
+PREMIUM_OFF = "off; turn it on at mvsep.com to use MVSEP nodes"
+API_KEY_SAVED_UNCHECKED = "Saved, but couldn't check it: {reason}"
+API_KEY_NONE = "No API key saved."
+API_KEY_REMOVED = "Removed your API key."
+KEY_STORE_FAILED = "Couldn't use your system's password store to keep the API key."
+
+# --- MVSEP ---
+
+MVSEP_UNREACHABLE = "Couldn't connect to MVSEP. Check your internet connection."
+MVSEP_UNAVAILABLE = "MVSEP is unavailable at the moment (error {status}). Try again later."
+MVSEP_BAD_REPLY = "MVSEP sent a reply stemgraph doesn't understand."
+MVSEP_BAD_KEY = "MVSEP didn't accept your API key. Get your current key at {url} and enter it in Settings."
+MVSEP_REFUSED = "MVSEP refused: {reason}"
+MVSEP_MAYBE_CHARGED = ("The connection to MVSEP was lost after the audio was sent, so it may have started processing "
+                       "it and charged for it. Check your history at mvsep.com.")
+MVSEP_DOWNLOAD_GONE = "MVSEP no longer has the result files."
+
 # --- Before building ---
 
 CANT_BUILD_YET = "The project couldn't be built:\n\n{problems}"
@@ -253,10 +304,43 @@ INPUT_FILE_NOT_FOUND = "{file} couldn't be found."
 NUMBERED_NAME = "{name} {number}"  # a default Output name already taken: "Song center 2"
 OUTPUT_NAME_TOO_LONG = 'Output "{output}" has a name too long for a file name.'
 OUTPUTS_CLASH = 'Outputs "{first}" and "{second}" would both be saved as {file}.'
+SEPARATE_NO_MODEL = "A {node} node has no model chosen."
+SEPARATE_MODEL_REMOVED = ("MVSEP no longer offers the model \"{model}\", and there's no saved result of it for "
+                          "{source}. Choose another model.")
+SEPARATE_OPTION_REMOVED = 'MVSEP no longer offers the {option} chosen for "{model}". Choose another.'
+SEPARATE_NO_CATALOG = ("MVSEP's list of models couldn't be loaded, so {source} can't be processed with "
+                       '"{model}". Check your internet connection.')
+SEPARATE_OUTPUT_GONE = '"{model}" no longer makes the {output} output connected to it.'
+SEPARATE_NO_KEY = "Using MVSEP needs your MVSEP API key. Enter it in File › Settings."
+SEPARATE_TOO_LONG = "{source} is longer than MVSEP's limit of {minutes} minutes a file."
+SEPARATE_TOO_BIG = "{source} would be larger than MVSEP's limit of {size} MB a file, as a 32-bit WAV."
 REPLACE_ONE = "This file already exists in the export folder:\n\n{files}\n\nReplace it?"
 REPLACE_MANY = "These files already exist in the export folder:\n\n{files}\n\nReplace them?"
 REPLACE_ITEM = "    {file}"
 REPLACE_BUTTON = "Replace"
+
+# --- Confirming what a build costs ---
+
+PAID_TITLE = "Confirm MVSEP Credits"
+PAID_INTRO = "This build uses MVSEP, which costs credits from your MVSEP account:"
+PAID_AUDIO = "Audio"
+PAID_MODEL = "Model"
+PAID_LENGTH = "Length"
+PAID_CREDITS = "Credits"
+PAID_LENGTH_VALUE = "{minutes}:{seconds:02d}"
+PAID_ALREADY_PAID = "already paid"  # an MVSEP job an earlier build started, picked up again
+PAID_TOTAL = "Total: {credits} credits (approximately {money})"
+PAID_TOTAL_ONE = "Total: 1 credit (approximately {money})"
+PAID_UPLOAD = "Your audio will be uploaded to MVSEP."
+PAID_CHECKING = "Checking your MVSEP account…"
+PAID_BALANCE = "Your MVSEP balance: {credits} credits."
+PAID_PREMIUM_OFF = ("Premium is off in your MVSEP account, so MVSEP wouldn't use your credits and would send 16-bit "
+                    "files. Turn premium on at mvsep.com, then try again.")
+PAID_NOT_ENOUGH = ("Your MVSEP balance is {credits} credits, less than this build costs. Buy credits at "
+                   "mvsep.com, then try again.")
+PAID_RETRY = "Try Again"
+PAID_BUTTON = "Pay and Build"
+PAID_BUTTON_WAIT = "Pay and Build ({seconds})"
 
 # --- Building ---
 
@@ -279,6 +363,10 @@ STEP_MIX = "Mixing {sources}"
 STEP_ALIGN = "Aligning {source} to {reference}"
 STEP_SUBTRACT = "Subtracting {minus} from {source}"
 STEP_WRITE = "Writing {file}"
+STEP_SEND = "Preparing {source} for MVSEP ({model})"
+STEP_RESUME = "Picking up the earlier MVSEP job for {source}"  # started by a build that didn't finish
+STEP_COLLECT = "Waiting for MVSEP's result for {source}"
+STEP_CACHED = "Loading the saved MVSEP result for {source}"
 SOURCE_OUTPUT = "{source} {port}"  # a split's output, as a source: "Song center"
 SOURCE_INVERTED = "{source} inverted"  # an Invert's output, as a source: "Song inverted"
 SOURCE_ALIGNED = "{source} aligned"  # an Align's output, as a source: "Vocals aligned"
@@ -305,6 +393,22 @@ LOG_ALIGN_SAMPLES = "{count} samples"
 LOG_ALIGN_INVERTED = "Inverted {source} to match the polarity of {reference}."
 LOG_ALIGN_OPPOSITE = "{source} has the opposite polarity to {reference}; left as it is."
 LOG_ALIGN_NOTHING_IN_COMMON = "{source} has nothing in common with {reference}, so it was left as it is."
+LOG_UPLOADING = "Uploading {source} to MVSEP ({model}, {size} MB)…"
+LOG_UPLOAD_PROGRESS = "Uploaded {percent}% of {source}…"
+LOG_UPLOADED = "Uploaded {source}."
+LOG_QUEUED = "{source} is number {position} in MVSEP's queue."
+LOG_SEPARATING = "MVSEP is processing {source}…"
+LOG_SEPARATED = "MVSEP processed {source}."
+LOG_DOWNLOADING = "Downloading output {number} of {count} for {source} ({output})…"
+LOG_DOWNLOADED = "Downloaded MVSEP's result for {source}: {stems}."
+LOG_MORE_OUTPUTS = ("MVSEP also returned outputs of {source} that its node didn't list: {stems}. The node gets them "
+                    "once the build ends.")
+LOG_NOT_FLOAT = ("MVSEP sent the {stem} output for {source} as {subtype} rather than 32-bit float, so its loudest "
+                 "peaks may be clipped.")
+LOG_CHARGED = "MVSEP charged {credits} credits for {source}."
+LOG_CHARGED_ONE = "MVSEP charged 1 credit for {source}."
+LOG_SEPARATION_LEFT_RUNNING = ("MVSEP is still processing {source}. The next build will use its result, at no further "
+                               "cost.")
 LOG_CANCELLED = "Cancelled. No files were written."
 LOG_DONE_ONE = "Done. Wrote 1 file to {folder}."
 LOG_DONE_MANY = "Done. Wrote {count} files to {folder}."
@@ -317,4 +421,16 @@ NO_MEMORY_INVERT = "There isn't enough memory to invert {source}."
 NO_MEMORY_MIX = "There isn't enough memory to mix {sources}."
 NO_MEMORY_ALIGN = "There isn't enough memory to align {source}."
 NO_MEMORY_SUBTRACT = "There isn't enough memory to subtract {minus} from {source}."
+SEPARATE_LONGER_THAN_CONFIRMED = ("{source} turned out longer than expected: processing it would cost {credits} "
+                                  "credits, more than the {confirmed} confirmed. Nothing was sent; build again to "
+                                  "confirm the new cost.")
+SEPARATION_FAILED = "MVSEP couldn't process {source}: {reason}"
+SEPARATION_GONE = "MVSEP no longer has its result for {source}."
+SEPARATION_NO_AUDIO = "MVSEP's result for {source} has no WAV files."
+SEPARATION_UNREADABLE = "The {stem} output MVSEP sent for {source} can't be read."
+SEPARATION_MISSING = "The saved MVSEP result for {source} can no longer be found."
+SEPARATION_OUTPUT_MISSING = "MVSEP's result for {source} has no {output} output. It has: {outputs}."
+CANT_WRITE_TEMP = "Couldn't write {source} to a temporary file to send to MVSEP: {reason}."
+MVSEP_NO_REASON = "MVSEP gave no reason"
+NO_MEMORY_COLLECT = "There isn't enough memory to load MVSEP's result for {source}."
 NO_MEMORY_BUILD = "There isn't enough memory to finish the build."

@@ -18,6 +18,10 @@ class NodeType:
     fields: tuple[str, ...] = ()
     # Growing inputs, all named inputs[0]: one per connection, then an empty one below them for adding more.
     growing: bool = False
+    # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
+    # `outputs` is then empty.
+    dynamic_outputs: bool = False
+    width: int = 8  # in grid cells
 
 
 # Dropdown fields: the values each may hold, in menu order, with their labels and hover text. The default is stored
@@ -112,6 +116,14 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 OFF = "off"
 TOGGLES = {"align": ("alignment", "drift", "precision")}
 
+# A Separate node's fields, set from MVSEP's list of models rather than checked against fixed choices: the model
+# (MVSEP's render_id), its name (kept so the node still reads sensibly when the model can't be looked up), and the
+# model's options, by MVSEP's names for them.
+SEPARATE_OPTIONS = ("add_opt1", "add_opt2", "add_opt3", "add_opt4")
+FREE_FIELDS = {"model", "model_name", *SEPARATE_OPTIONS}
+# A dynamic output's key, as MVSEP names it ("vocals", "back-instrum"); it also names the output's file.
+OUTPUT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
     "align": NodeType(
@@ -129,6 +141,10 @@ NODE_TYPES = {
         fields=("align", "alignment", "drift", "precision"),
     ),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
+    "mvsep": NodeType(
+        strings.NODE_MVSEP, (strings.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
+        dynamic_outputs=True, width=12,
+    ),
 }
 
 
@@ -144,10 +160,17 @@ class Node:
     x: int
     y: int
     values: dict[str, str] = field(default_factory=dict)
+    outputs: tuple[tuple[str, str], ...] = ()  # (key, label) of each output, for a type with dynamic outputs
 
     @property
     def type(self) -> NodeType:
         return NODE_TYPES[self.type_key]
+
+    def output_labels(self) -> tuple[str, ...]:
+        """The names of the node's outputs, top to bottom."""
+        if self.type.dynamic_outputs:
+            return tuple(label for _, label in self.outputs)
+        return self.type.outputs
 
     def choice(self, name: str) -> str:
         """The value of a dropdown field in effect, with AUTO resolved to the choice it currently stands for."""
@@ -229,10 +252,36 @@ class Graph:
             raise ValueError(f"{value!r} is not a choice for {name!r}")
         if name in TOGGLES and value not in ("", OFF):
             raise ValueError(f"{value!r} is not a checkbox value")
+        if name in FREE_FIELDS and len(value) > 1000:
+            raise ValueError(f"{name!r} is too long")
         node.values[name] = value
         if value == AUTO and name in AUTO_HIDES:
             for hidden in AUTO_HIDES[name]:
                 node.values.pop(hidden, None)
+
+    def set_outputs(self, node_id: int, outputs) -> None:
+        """Set the outputs of a node whose outputs are dynamic, as (key, label) pairs. Wires stay on the output with
+        the same key, wherever it now is; wires from outputs whose key is gone are removed."""
+        node = self.nodes[node_id]
+        if not node.type.dynamic_outputs:
+            raise ValueError(f"{node.type.title} has fixed outputs")
+        outputs = tuple((str(key), str(label)) for key, label in outputs)
+        keys = [key for key, _ in outputs]
+        if len(set(keys)) != len(keys) or not all(OUTPUT_KEY.fullmatch(key) for key in keys):
+            raise ValueError("invalid output keys")
+        old_keys = [key for key, _ in node.outputs]
+        wires = [c for c in self.connections if c.src == node_id]
+        self.connections -= set(wires)
+        removed_from = set()
+        for c in wires:
+            key = old_keys[c.src_output] if c.src_output < len(old_keys) else None
+            if key in keys:
+                self.connections.add(Connection(c.src, keys.index(key), c.dst, c.dst_input))
+            else:
+                removed_from.add(c.dst)
+        node.outputs = outputs
+        for dst in removed_from:
+            self._close_gaps(dst)
 
     def input_count(self, node_id: int) -> int:
         """How many inputs a node has: its type's, or for growing inputs, one per connection and an empty one for
@@ -266,7 +315,7 @@ class Graph:
         """Whether `connect` would allow this connection: both ports exist and it wouldn't make a loop."""
         if src == dst or src not in self.nodes or dst not in self.nodes:
             return False
-        if not 0 <= src_output < len(self.nodes[src].type.outputs):
+        if not 0 <= src_output < len(self.nodes[src].output_labels()):
             return False
         if not 0 <= dst_input < self.input_count(dst):
             return False
@@ -312,7 +361,7 @@ class Graph:
         """Everything about the graph that saving would record, as a hashable value. Blank values are left out, so
         a value cleared again counts as never set. `set_state` puts a graph back to a state."""
         nodes = tuple(
-            (n.id, n.type_key, n.x, n.y, tuple(sorted((k, v) for k, v in n.values.items() if v)))
+            (n.id, n.type_key, n.x, n.y, tuple(sorted((k, v) for k, v in n.values.items() if v)), n.outputs)
             for n in sorted(self.nodes.values(), key=lambda n: n.id)
         )
         connections = tuple(sorted((c.src, c.src_output, c.dst, c.dst_input) for c in self.connections))
@@ -322,7 +371,8 @@ class Graph:
     def set_state(self, state: tuple) -> None:
         nodes, connections, settings = state
         self.nodes = {
-            node_id: Node(node_id, type_key, x, y, dict(values)) for node_id, type_key, x, y, values in nodes
+            node_id: Node(node_id, type_key, x, y, dict(values), outputs)
+            for node_id, type_key, x, y, values, outputs in nodes
         }
         self.connections = {Connection(*c) for c in connections}
         self.settings = dict(settings)
@@ -339,10 +389,13 @@ class Graph:
         for node_id in self.nodes:
             if node_id not in ids:
                 piece.remove_node(node_id)
-        nodes = [
-            {"id": n.id, "type": n.type_key, "x": n.x, "y": n.y, "values": {k: v for k, v in n.values.items() if v}}
-            for n in sorted(piece.nodes.values(), key=lambda n: n.id)
-        ]
+        nodes = []
+        for n in sorted(piece.nodes.values(), key=lambda n: n.id):
+            entry = {"id": n.id, "type": n.type_key, "x": n.x, "y": n.y,
+                     "values": {k: v for k, v in n.values.items() if v}}
+            if n.type.dynamic_outputs:
+                entry["outputs"] = [list(output) for output in n.outputs]
+            nodes.append(entry)
         connections = [[c.src, c.src_output, c.dst, c.dst_input] for c in in_order(piece.connections)]
         return {"format": FRAGMENT_FORMAT, "nodes": nodes, "connections": connections}
 
@@ -361,6 +414,8 @@ class Graph:
                 if name == "name" and value:
                     value = self._free_name(old.type_key, value)
                 self.set_value(node.id, name, value)
+            if node.type.dynamic_outputs:
+                self.set_outputs(node.id, old.outputs)
         for c in in_order(piece.connections):
             self.connect(new_ids[c.src], c.src_output, new_ids[c.dst], c.dst_input)
         return list(new_ids.values())
@@ -398,6 +453,15 @@ def in_order(connections) -> list[Connection]:
     return sorted(connections, key=lambda c: (c.dst, c.dst_input, c.src, c.src_output))
 
 
+def parse_outputs(data) -> list[tuple[str, str]]:
+    """Dynamic outputs as saved: a list of [key, label] pairs. Raises ValueError if they aren't."""
+    if not isinstance(data, list) or not all(
+        isinstance(pair, list) and len(pair) == 2 and all(isinstance(s, str) for s in pair) for pair in data
+    ):
+        raise ValueError("invalid outputs")
+    return [(key, label) for key, label in data]
+
+
 def load_fragment(data) -> Graph | None:
     """The nodes and connections in clipboard data made by `Graph.fragment`, or None if it isn't valid. The data
     may come from another copy of stemgraph, maybe another version, so nothing about it is trusted."""
@@ -414,6 +478,8 @@ def load_fragment(data) -> Graph | None:
                 if not isinstance(value, str):
                     return None
                 piece.set_value(node.id, name, value)
+            if node.type.dynamic_outputs:
+                piece.set_outputs(node.id, parse_outputs(entry.get("outputs", [])))
         entries = data["connections"]
         if any(len(entry) != 4 for entry in entries):
             return None

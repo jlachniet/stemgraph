@@ -29,8 +29,9 @@ def builds(monkeypatch) -> list:
     started = []
 
     class FakeDialog:
-        def __init__(self, parent, plan, folder, title) -> None:
+        def __init__(self, parent, plan, folder, title, token=None) -> None:
             started.append((plan, folder, title))
+            self.token = token
             assert not parent.build_action.isEnabled() and not parent.view.build_button.isEnabled()
 
         def exec(self) -> int:
@@ -220,6 +221,8 @@ def test_progress_window_shows_steps_log_and_done(qapp, tmp_path):
     assert dialog.count.text() == strings.STEP_COUNT.format(done=2, total=2)
     assert dialog.log.toPlainText().splitlines() == [
         "Loading song.wav", "Writing Vocals.wav", f"Done. Wrote 1 file to {out}."]
+    last = dialog.log.document().lastBlock().begin().fragment().charFormat()
+    assert last.foreground().color().name() == "#3dd68c"  # green, so the end stands out
     assert not dialog.open_button.isHidden() and not dialog.close_button.isHidden()
     assert dialog.cancel_button.isHidden()
     assert os.listdir(out) == ["Vocals.wav"]

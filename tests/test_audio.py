@@ -535,7 +535,7 @@ def test_every_offered_format_can_be_read(tmp_path, extension):
     tone = 0.5 * np.column_stack((np.sin(2 * np.pi * 440 * t), np.sin(2 * np.pi * 660 * t)))
     soundfile.write(path, tone, rate, format=file_format, subtype=subtype)
 
-    assert audio.info(str(path)) == (rate, 2)
+    assert audio.info(str(path))[:2] == (rate, 2)
     data, read_rate, channels = audio.read(str(path))
     assert read_rate == rate and channels == 2 and data.dtype == np.float64 and data.shape[1] == 2
     assert 0.3 < np.max(np.abs(data)) < 0.7  # the tone, not silence or garbage
@@ -552,7 +552,7 @@ def test_rf64_wavs_can_be_read(tmp_path):
     path = tmp_path / "long.wav"  # RF64 files keep the .wav extension
     samples = np.random.default_rng(5).uniform(-1, 1, (1000, 2))
     soundfile.write(path, samples, 48000, format="RF64", subtype="FLOAT")
-    assert audio.info(str(path)) == (48000, 2)
+    assert audio.info(str(path))[:2] == (48000, 2)
     data, rate, channels = audio.read(str(path))
     assert rate == 48000 and channels == 2
     assert np.array_equal(data, samples.astype(np.float32))

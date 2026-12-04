@@ -1,11 +1,17 @@
+import io
 import json
 import os
+import shutil
+import zipfile
 
+import numpy as np
 import pytest
+import soundfile
 
 from graph import Graph
 from project import (
     FORMAT,
+    PROJECT_MEMBER,
     VERSION,
     ProjectError,
     ViewState,
@@ -17,6 +23,7 @@ from project import (
     save,
     snapshot,
 )
+from separations import Separation, SeparationCache, SeparationStore, member
 
 
 def sample(project_dir: str) -> Graph:
@@ -42,9 +49,150 @@ def test_round_trip(tmp_path):
     path = str(tmp_path / "song.sgp")
     graph = sample(tmp_path.as_posix())
     save(graph, ViewState(1.5, 12.5, -48), path)
-    loaded, view = load(path)
+    loaded, view, index = load(path)
     assert snapshot(loaded) == snapshot(graph)
     assert view == ViewState(1.5, 12.5, -48)
+    assert index.entries == {} and index.latest == {}
+    with zipfile.ZipFile(path) as archive:
+        assert archive.namelist() == [PROJECT_MEMBER]
+        assert "separations" not in json.loads(archive.read(PROJECT_MEMBER))
+
+
+def test_a_plain_json_file_is_not_a_project(tmp_path):
+    path = tmp_path / "song.sgp"
+    path.write_text(project_text())
+    with pytest.raises(ProjectError):
+        load(str(path))
+
+
+def test_a_zip_without_project_json_is_not_a_project(tmp_path):
+    path = tmp_path / "song.sgp"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("other.txt", "hi")
+    with pytest.raises(ProjectError):
+        load(str(path))
+
+
+KEY_A, KEY_B = "a" * 64, "b" * 64
+
+
+def stored(store: SeparationStore, key: str, outputs: dict[str, str], value: float) -> Separation:
+    """A separation in the per-user store, each output a short WAV of `value`."""
+    separation = Separation(key, "40", "BS Roformer", {"add_opt1": "81"}, "job-" + key[:4], "2026-12-04 12:00:00",
+                            outputs)
+    folder = store.begin(key)
+    for output in outputs:
+        soundfile.write(os.path.join(folder, f"{output}.wav"), np.full((100, 2), value, "float32"), 44100,
+                        subtype="FLOAT")
+    store.finish(folder, separation)
+    return separation
+
+
+def read_output(cache: SeparationCache, key: str, output: str) -> np.ndarray:
+    with cache.open(key, output) as file:
+        return soundfile.read(io.BytesIO(file.read()), dtype="float32")[0]
+
+
+def test_separations_are_saved_into_the_file_and_read_back(tmp_path):
+    store = SeparationStore(str(tmp_path / "store"))
+    graph = Graph()
+    node = graph.add_node("output", 0, 0)
+    cache = SeparationCache(store)
+    cache.add(stored(store, KEY_A, {"vocals": "Vocals", "instrum": "Instrumental"}, 0.25))
+    cache.use(node.id, KEY_A)
+    assert cache.dirty
+
+    path = str(tmp_path / "song.sgp")
+    save(graph, ViewState(), path, cache)
+    assert not cache.dirty
+    with zipfile.ZipFile(path) as archive:
+        assert set(archive.namelist()) == {PROJECT_MEMBER, member(KEY_A, "vocals"), member(KEY_A, "instrum")}
+        assert archive.getinfo(member(KEY_A, "vocals")).compress_type == zipfile.ZIP_STORED
+
+    # The stems come from the file, even once the per-user store has lost them.
+    _, _, index = load(path)
+    assert index.latest == {node.id: KEY_A}
+    assert index.entries[KEY_A].outputs == {"vocals": "Vocals", "instrum": "Instrumental"}
+    shutil.rmtree(tmp_path / "store")
+    reopened = SeparationCache(store, path, index)
+    assert reopened.get(KEY_A) is not None
+    assert np.all(read_output(reopened, KEY_A, "vocals") == 0.25)
+
+    # Saving again, to the same file and elsewhere, copies the stems from the file itself.
+    save(graph, ViewState(), path, reopened)
+    other = str(tmp_path / "copy.sgp")
+    save(graph, ViewState(), other, reopened)
+    assert reopened.project == other
+    assert np.all(read_output(SeparationCache(None, path, load(path)[2]), KEY_A, "instrum") == 0.25)
+    assert np.all(read_output(reopened, KEY_A, "instrum") == 0.25)
+
+
+def test_saving_keeps_only_the_latest_separation_of_each_node_that_still_exists(tmp_path):
+    store = SeparationStore(str(tmp_path / "store"))
+    graph = Graph()
+    kept = graph.add_node("output", 0, 0)
+    cache = SeparationCache(store)
+    cache.add(stored(store, KEY_A, {"vocals": "Vocals"}, 0.1))
+    cache.add(stored(store, KEY_B, {"vocals": "Vocals"}, 0.2))
+    cache.use(kept.id, KEY_A)
+    cache.use(kept.id, KEY_B)  # a newer result replaces the node's older one
+    cache.use(99, KEY_A)  # a node since deleted
+    path = str(tmp_path / "song.sgp")
+    index = save(graph, ViewState(), path, cache)
+    assert set(index.entries) == {KEY_B} and index.latest == {kept.id: KEY_B}
+    with zipfile.ZipFile(path) as archive:
+        assert member(KEY_A, "vocals") not in archive.namelist()
+
+
+def test_a_separation_missing_its_stems_is_left_out(tmp_path):
+    store = SeparationStore(str(tmp_path / "store"))
+    graph = Graph()
+    node = graph.add_node("output", 0, 0)
+    cache = SeparationCache(store)
+    cache.add(stored(store, KEY_A, {"vocals": "Vocals"}, 0.1))
+    cache.use(node.id, KEY_A)
+    path = tmp_path / "song.sgp"
+    save(graph, ViewState(), str(path), cache)
+    damaged = tmp_path / "damaged.sgp"
+    with zipfile.ZipFile(path) as source, zipfile.ZipFile(damaged, "w") as target:
+        target.writestr(PROJECT_MEMBER, source.read(PROJECT_MEMBER))
+    _, _, index = load(str(damaged))
+    assert index.entries == {} and index.latest == {}
+
+
+def test_pending_jobs_are_remembered(tmp_path):
+    store = SeparationStore(str(tmp_path / "store"))
+    assert store.pending(KEY_A) is None
+    store.set_pending(KEY_A, "job-1")
+    assert SeparationStore(store.folder).pending(KEY_A) == "job-1"
+    store.clear_pending(KEY_A)
+    assert store.pending(KEY_A) is None
+
+
+def test_pruning_deletes_old_separations_only(tmp_path):
+    store = SeparationStore(str(tmp_path / "store"))
+    stored(store, KEY_A, {"vocals": "Vocals"}, 0.1)
+    stored(store, KEY_B, {"vocals": "Vocals"}, 0.1)
+    old = os.path.join(store.folder, KEY_A)
+    os.utime(old, (0, 0))
+    store.prune()
+    assert store.get(KEY_A) is None and store.get(KEY_B) is not None
+
+
+@pytest.mark.parametrize("separations", [
+    [],
+    {"entries": {"short": {}}},
+    {"entries": {"a" * 64: {"model": 40}}},
+    {"entries": {"a" * 64: {"model": "40", "model_name": "x", "options": {}, "job": "j", "date": "d",
+                            "outputs": {"../evil": "Evil"}}}},
+    {"latest": {"x": "a" * 64}},
+])
+def test_rejects_invalid_separations(tmp_path, separations):
+    path = tmp_path / "song.sgp"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(PROJECT_MEMBER, project_text(separations=separations))
+    with pytest.raises(ProjectError):
+        load(str(path))
 
 
 def test_audio_paths_are_relative_in_file(tmp_path):
@@ -268,3 +416,28 @@ def test_rejects_unknown_algorithm():
     node = {"id": 1, "type": "split_mid_side", "x": 0, "y": 0, "values": {"algorithm": "fancy"}}
     with pytest.raises(ProjectError):
         loads(project_text(nodes=[node]), ".")
+
+
+def test_separate_nodes_keep_their_model_options_and_outputs():
+    graph = Graph()
+    node = graph.add_node("mvsep", 0, 0)
+    for name, value in {"model": "40", "model_name": "BS Roformer", "add_opt1": "171", "add_opt3": "1"}.items():
+        graph.set_value(node.id, name, value)
+    graph.set_outputs(node.id, [("vocals", "Vocals"), ("instrum", "Instrumental")])
+    out = graph.add_node("output", 240, 0)
+    graph.connect(node.id, 1, out.id, 0)
+    data = json.loads(dumps(graph, ViewState(), "."))
+    assert data["nodes"][0]["outputs"] == [["vocals", "Vocals"], ["instrum", "Instrumental"]]
+    loaded, _ = loads(json.dumps(data), ".")
+    assert snapshot(loaded) == snapshot(graph)
+
+
+@pytest.mark.parametrize("outputs", [None, "x", [["a/b", "A"]], [["a", "A"], ["a", "B"]]])
+def test_rejects_invalid_separate_outputs(outputs):
+    node = {"id": 1, "type": "mvsep", "x": 0, "y": 0, "values": {}}
+    if outputs is not None:
+        node["outputs"] = outputs
+        with pytest.raises(ProjectError):
+            loads(project_text(nodes=[node]), ".")
+    else:
+        assert loads(project_text(nodes=[node]), ".")[0].nodes[1].outputs == ()

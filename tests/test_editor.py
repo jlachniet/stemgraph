@@ -2,13 +2,18 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QUrl
-from PySide6.QtGui import QDropEvent, QHelpEvent, QPalette
+from PySide6.QtGui import QDropEvent, QHelpEvent, QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGraphicsProxyWidget, QToolTip
 
+import mvsep
+import strings
+from catalog import catalog
 from editor import (
+    FIELD_STYLE,
     FIT_MARGIN,
     INPUT_SPACING,
+    MAX_LIST_ROWS,
     PLACEHOLDER_TEXT,
     PORT,
     TARGET_PORT,
@@ -39,6 +44,67 @@ def add_node(view: EditorView, key: str = "output", x: float = 0, y: float = 0) 
 def on_screen(view: EditorView) -> QRect:
     """Where all the nodes are drawn, in viewport pixels."""
     return view.mapFromScene(view.scene().nodes_rect()).boundingRect()
+
+
+# --- Mouse wheel ---
+
+
+def wheel(view: EditorView, at: QPoint, notches: int = 1) -> None:
+    """Turn the mouse wheel over viewport point `at`: up (away from you) for positive notches."""
+    position = QPointF(at)
+    QApplication.sendEvent(view.viewport(), QWheelEvent(
+        position, QPointF(view.viewport().mapToGlobal(at)), QPoint(), QPoint(0, 120 * notches), Qt.NoButton,
+        Qt.NoModifier, Qt.NoScrollPhase, False))
+
+
+def test_the_wheel_zooms_the_canvas(view):
+    wheel(view, QPoint(400, 300))
+    assert view.view_state().zoom > 1.0
+
+
+def open_long_dropdown(view: EditorView, qapp, current: int = 0):
+    """Put a dropdown of 30 choices in the scene and open it; return it and its opened list's item."""
+    proxy = QGraphicsProxyWidget()
+    proxy.setWidget(ChoiceField())
+    view.scene().addItem(proxy)
+    field = proxy.widget()
+    field.setStyleSheet(FIELD_STYLE)  # as node fields have
+    field.addItems([f"Choice {number}" for number in range(30)])
+    field.setCurrentIndex(current)
+    field.showPopup()
+    qapp.processEvents()
+    popup = next(i for i in view.scene().items()
+                 if isinstance(i, QGraphicsProxyWidget) and i.widget().windowType() == Qt.Popup)
+    return field, popup, proxy
+
+
+def test_a_long_dropdown_list_scrolls_with_its_current_choice_over_the_box(view, qapp):
+    field, popup, proxy = open_long_dropdown(view, qapp, current=20)
+    rows = field.view().sizeHintForRow(0)
+    assert popup.sceneBoundingRect().height() < (MAX_LIST_ROWS + 1) * rows + 16  # not all 30 rows tall
+    assert field.view().verticalScrollBar().isVisibleTo(popup.widget())
+    current = field.view().visualRect(field.view().currentIndex())
+    top = field.view().viewport().mapTo(popup.widget(), current.topLeft()).y()
+    assert popup.sceneBoundingRect().top() + top == proxy.sceneBoundingRect().top()
+    field.hidePopup()
+
+
+def test_the_wheel_scrolls_an_opened_dropdown_rather_than_zooming(view, qapp):
+    field, popup, _ = open_long_dropdown(view, qapp)
+    scroll_bar = field.view().verticalScrollBar()
+    assert scroll_bar.maximum() > 0 and scroll_bar.value() == 0
+    over = view.mapFromScene(popup.sceneBoundingRect().center())
+    canvas = view.view_state()
+
+    wheel(view, over, -1)  # down
+    assert view.view_state() == canvas
+    assert scroll_bar.value() > 0
+    wheel(view, over, 1)
+    assert view.view_state() == canvas
+    assert scroll_bar.value() == 0
+    wheel(view, over, 5)  # past the top: the list can't take it, and the canvas doesn't either
+    assert view.view_state() == canvas and scroll_bar.value() == 0
+    field.hidePopup()
 
 
 # --- Zoom to Fit ---
@@ -99,7 +165,8 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "align", "invert", "mix", "split_mid_side", "subtract"]
+    assert entries == ["input", "output", None, "align", "invert", "mix", "mvsep", "split_mid_side",
+                       "subtract"]
 
 
 # --- Node fields ---
@@ -260,7 +327,7 @@ def test_every_node_has_a_body_fitting_its_rows(view, key):
     node = graph.add_node(key, 0, 0)
     view.set_graph(graph, ViewState())
     item = view.scene().node_items[node.id]
-    rows = 1 + len(node.shown_fields()) + max(graph.input_count(node.id), len(node.type.outputs))
+    rows = 1 + len(item.fields) + max(graph.input_count(node.id), len(node.output_labels()))
     assert item.rect == QRectF(0, 0, item.rect.width(), rows * GRID) and item.rect.width() > 0
 
 
@@ -769,3 +836,114 @@ def test_ports_grow_and_shrink_smoothly(view):
     scene.show_targets([])
     QTest.qWait(250)
     assert port.scale() == 1 and port.pen().color() == PORT
+
+
+# --- Separate (MVSEP) ---
+
+
+def separate_item(view: EditorView, x: float = 0):
+    add_node(view, "mvsep", x)
+    scene = view.scene()
+    node = next(n for n in scene.graph.nodes.values() if n.type_key == "mvsep" and n.x == x)
+    return scene, node.id
+
+
+def row_names(scene, node_id) -> list[str]:
+    return list(scene.node_items[node_id].separate_rows)
+
+
+def settle(qapp) -> None:
+    qapp.processEvents()  # fields act once their own signal has finished
+
+
+def test_separate_node_says_it_is_paid(view):
+    scene, node_id = separate_item(view)
+    item = scene.node_items[node_id]
+    assert item.toolTip() == strings.PAID_TIP
+    assert item.width == NODE_TYPES["mvsep"].width * GRID
+
+
+def test_separate_node_while_mvsep_s_models_are_unknown(view):
+    scene, node_id = separate_item(view)
+    assert row_names(scene, node_id) == ["note"]
+    assert scene.node_items[node_id].field_items["note"].widget().text() == strings.MVSEP_MODELS_LOADING
+    catalog().failed = True
+    catalog().changed.emit()
+    assert scene.node_items[node_id].field_items["note"].widget().text() == strings.MVSEP_MODELS_UNAVAILABLE
+
+
+def test_choosing_a_category_and_model_sets_the_outputs(view, models, qapp):
+    scene, node_id = separate_item(view)
+    assert row_names(scene, node_id) == ["category", "model"]
+    assert scene.node_items[node_id].outputs == []
+    category = scene.node_items[node_id].field_items["category"].widget()
+    category.setCurrentIndex(category.findData("Vocals / Instrumental"))
+    settle(qapp)
+    node = scene.graph.nodes[node_id]
+    first = dict(models.groups())["Vocals / Instrumental"][0]
+    assert node.values["model"] == first.id and node.values["model_name"] == first.name
+    assert node.outputs == tuple(mvsep.resolve_outputs(first, {}))
+    assert len(scene.node_items[node_id].outputs) == len(node.outputs)
+
+    scene.choose_model(node_id, "12")  # MDX-B Karaoke
+    node = scene.graph.nodes[node_id]
+    assert [key for key, _ in node.outputs] == ["instrum", "vocalslead"]
+    assert row_names(scene, node_id) == ["category", "model", "add_opt1"]
+    assert node.values["add_opt1"] == "0"  # its default, saved as chosen
+
+
+def test_an_option_that_changes_the_outputs_keeps_wires_on_the_same_stems(view, models, qapp):
+    scene, node_id = separate_item(view)
+    scene.choose_model(node_id, "12")
+    add_node(view, "output", 480, 0)
+    out = next(n.id for n in scene.graph.nodes.values() if n.type_key == "output")
+    scene.graph.connect(node_id, 1, out, 0)  # vocalslead
+    scene.sync_wires()
+    scene.commit()
+    option = scene.node_items[node_id].field_items["add_opt1"].widget()
+    option.setCurrentIndex(option.findData("1"))
+    settle(qapp)
+    node = scene.graph.nodes[node_id]
+    assert len(node.outputs) == 5
+    assert scene.graph.sources(out) == [Connection(node_id, [k for k, _ in node.outputs].index("vocalslead"), out, 0)]
+    assert len(scene.wire_items) == 1
+
+    scene.undo()  # one step: the option and the outputs together
+    node = scene.graph.nodes[node_id]
+    assert node.values["add_opt1"] == "0" and len(node.outputs) == 2
+    assert scene.graph.sources(out) == [Connection(node_id, 1, out, 0)]
+
+
+def test_options_that_apply_only_to_some_choices(view, models):
+    scene, node_id = separate_item(view)
+    scene.choose_model(node_id, "40")
+    assert row_names(scene, node_id) == ["category", "model", "add_opt1", "add_opt2"]
+    scene.set_option(node_id, "add_opt1", "171")
+    assert row_names(scene, node_id) == ["category", "model", "add_opt1", "add_opt2", "add_opt3"]
+    scene.set_option(node_id, "add_opt3", "1")
+    assert "vocals-fullness-level-1" in dict(scene.graph.nodes[node_id].outputs)
+
+
+def test_a_model_mvsep_no_longer_offers_is_shown_but_fixed(view, models):
+    graph = Graph()
+    node = graph.add_node("mvsep", 0, 0)
+    graph.set_value(node.id, "model", "999")
+    graph.set_value(node.id, "model_name", "Old Model")
+    graph.set_outputs(node.id, [("vocals", "Vocals")])
+    view.set_graph(graph, ViewState())
+    item = view.scene().node_items[node.id]
+    field = item.field_items["model"].widget()
+    assert item.separate_rows == ["model"] and not field.isEnabled()
+    assert field.currentText() == strings.MODEL_REMOVED.format(name="Old Model")
+    assert len(item.outputs) == 1  # its wires stay
+
+
+def test_a_known_model_shows_while_the_list_is_loading(view):
+    graph = Graph()
+    node = graph.add_node("mvsep", 0, 0)
+    graph.set_value(node.id, "model", "40")
+    graph.set_value(node.id, "model_name", "BS Roformer")
+    view.set_graph(graph, ViewState())
+    item = view.scene().node_items[node.id]
+    assert item.separate_rows == ["model", "note"]
+    assert item.field_items["model"].widget().currentText() == "BS Roformer"

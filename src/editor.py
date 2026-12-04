@@ -37,9 +37,11 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QTransform,
+    QWheelEvent,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -49,8 +51,10 @@ from PySide6.QtWidgets import (
     QGraphicsPathItem,
     QGraphicsProxyWidget,
     QGraphicsScene,
+    QGraphicsSceneWheelEvent,
     QGraphicsView,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QMenu,
     QPushButton,
@@ -62,16 +66,20 @@ from PySide6.QtWidgets import (
 )
 
 import build
+import mvsep
 import strings
+from catalog import catalog
 from graph import (
     AUTO,
     AUTO_CHOICE,
     AUTO_HIDES,
     CHOICES,
     DEFAULT_NOT_FIRST,
+    FREE_FIELDS,
     GRID,
     NODE_TYPES,
     OFF,
+    SEPARATE_OPTIONS,
     SHOWN_ON,
     TOGGLES,
     Connection,
@@ -82,7 +90,7 @@ from graph import (
 )
 from project import ViewState
 
-NODE_WIDTH = 8 * GRID
+NODE_WIDTH = 8 * GRID  # most nodes'; see NodeType.width
 PORT_RADIUS = 6
 OPEN_PORT_WIDTH = 2  # the ring of a growing node's empty input
 TARGET_PORT_SCALE = 1.25  # while a wire is dragged, the ports it can connect to grow by this much
@@ -129,7 +137,7 @@ BAND_SCROLL_INTERVAL = 16  # ms between selection-box scrolling ticks
 # group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
 MENU_GROUPS = [
     ["input", "output"],
-    ["align", "invert", "mix", "split_mid_side", "subtract"],
+    ["align", "invert", "mix", "mvsep", "split_mid_side", "subtract"],
 ]
 
 # Radix Colors dark scales (see docs/design.md)
@@ -145,6 +153,7 @@ PORT = QColor("#70b8ff")         # blue-11
 TARGET_PORT = QColor("#c2e6ff")  # blue-12, a port a wire being dragged can connect to
 BUILD_ICON = QColor("#b4b4b4")   # gray-11, the Build button's play icon: a step softer than the text
 SELECTED = QColor("#eeeeee")     # gray-12
+PAID = QColor("#ffca16")         # amber-11: what costs money
 FIELD_BACKGROUND = "#191919"     # gray-2
 FIELD_BORDER = "#3a3a3a"         # gray-6
 FIELD_BORDER_ACTIVE = "#606060"  # gray-8
@@ -171,6 +180,16 @@ QComboBox::down-arrow {{ image: none; }}
 QComboBox QAbstractItemView {{
     background: {MENU_BACKGROUND}; color: {TEXT.name()}; border: none; padding: 4px 0; outline: none;
     selection-background-color: {MENU_HOVER}; selection-color: {TEXT.name()};
+}}
+/* The scroll bar of a long opened list (see ChoiceField._shorten_list) */
+QComboBox QAbstractItemView QScrollBar:vertical {{ background: {MENU_BACKGROUND}; width: 10px; margin: 0 2px 0 0; }}
+QComboBox QAbstractItemView QScrollBar::handle:vertical {{
+    background: {FIELD_BORDER_ACTIVE}; border-radius: 4px; min-height: 24px;
+}}
+QComboBox QAbstractItemView QScrollBar::handle:vertical:hover {{ background: {WIRE.name()}; }}
+QComboBox QAbstractItemView QScrollBar::add-line, QComboBox QAbstractItemView QScrollBar::sub-line {{ height: 0; }}
+QComboBox QAbstractItemView QScrollBar::add-page, QComboBox QAbstractItemView QScrollBar::sub-page {{
+    background: none;
 }}
 /* QLineEdit adds its own ~3px text margin; the padding lines its text up with buttons */
 QLineEdit {{ padding: 0 1px; placeholder-text-color: {PLACEHOLDER_TEXT.name()}; }}
@@ -374,7 +393,8 @@ class PortItem(QGraphicsEllipseItem):
 
     def place(self) -> None:
         """Put the port in its row, below the node's shown fields."""
-        self.setPos(NODE_WIDTH if self.is_output else 0, GRID * (self.node_item.first_port_row + self.index + 0.5))
+        self.setPos(self.node_item.width if self.is_output else 0,
+                    GRID * (self.node_item.first_port_row + self.index + 0.5))
 
     def set_open(self, open: bool) -> None:
         """Draw the port as a filled dot, or, for the empty input a growing node keeps for adding more, a ring."""
@@ -459,8 +479,12 @@ FIELD_CAPTIONS = {
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP),
 }
+CAPTION_MAX = 0.45  # of a node's width: longer captions (an MVSEP option's) are cut short
 CHECK_BOX_SIZE = GRID - 8
 OPEN_POPUP_Z = 10  # stacking level of a node with an open dropdown, and of that dropdown's field
+
+
+MAX_LIST_ROWS = 12  # an opened dropdown list longer than this scrolls
 
 
 class ChoiceField(QComboBox):
@@ -478,9 +502,27 @@ class ChoiceField(QComboBox):
     def showPopup(self) -> None:
         self._lift(OPEN_POPUP_Z)
         super().showPopup()
-        # The whole list fits, but Qt may scroll it towards the current item anyway, out of reach of a list with no
-        # scroll bar (see _choice_field).
-        self.view().scrollToTop()
+        if self.count() > MAX_LIST_ROWS:
+            self._shorten_list()
+        else:
+            # The whole list fits, but Qt may scroll it towards the current item anyway, out of reach of a list with
+            # no scroll bar (see choice_field).
+            self.view().scrollToTop()
+
+    def _shorten_list(self) -> None:
+        """Make the opened list MAX_LIST_ROWS rows tall, with a scroll bar: in the scene Qt makes it as tall as all its
+        rows, which can run far off the window. Keep the current choice over the box, as Qt places it."""
+        view = self.view()
+        container = view.window()
+        for scroller in container.findChildren(QWidget):  # Qt's arrow strips, for a list with no scroll bar
+            if scroller.metaObject().className() == "QComboBoxPrivateScroller":
+                scroller.setMaximumHeight(0)
+        rows = [view.sizeHintForRow(row) for row in range(self.count())]
+        container.resize(container.width(), container.height() - sum(rows) + sum(rows[:MAX_LIST_ROWS]))
+        view.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        view.scrollTo(view.currentIndex(), QAbstractItemView.PositionAtCenter)
+        current = view.visualRect(view.currentIndex()).top() + view.viewport().mapTo(container, QPoint(0, 0)).y()
+        container.move(container.x(), self.mapToGlobal(QPoint(0, 0)).y() - current)
 
     def hidePopup(self) -> None:
         super().hidePopup()
@@ -599,17 +641,28 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         )
         self.setPos(node.x, node.y)
         self.drop_target = False
+        self.width = node.type.width * GRID
         self.field_items: dict[str, QGraphicsProxyWidget] = {}  # every field, shown or not
-        for name in node.type.fields:
-            self._add_field(name)
+        self.captions: dict[str, str] = dict(FIELD_CAPTIONS)  # a Separate node's come from its model
+        self.separate_rows: list[str] = []  # a Separate node's fields, top to bottom
+        if node.type_key == "mvsep":
+            self._add_separate_fields()
+            self.setToolTip(strings.PAID_TIP)
+        else:
+            for name in node.type.fields:
+                self._add_field(name)
         self._place_fields()
         self.inputs: list[PortItem] = []
-        self.outputs = [PortItem(self, True, i) for i in range(len(node.type.outputs))]
+        self.outputs = [PortItem(self, True, i) for i in range(len(node.output_labels()))]
         self.set_inputs(input_count)
+
+    def _shown(self) -> tuple[str, ...]:
+        """The fields shown, top to bottom."""
+        return tuple(self.separate_rows) if self.node.type_key == "mvsep" else self.node.shown_fields()
 
     def _place_fields(self) -> None:
         """Rows, one grid cell each: title, then one per shown field (see Node.shown_fields), then the ports."""
-        shown = self.node.shown_fields()
+        shown = self._shown()
         self.fields: list[QGraphicsProxyWidget] = []  # the shown ones, top to bottom
         for name, proxy in self.field_items.items():
             proxy.setVisible(name in shown)
@@ -622,7 +675,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         """Show the dropdowns' and checkboxes' values as stored, after the graph changed some (see AUTO_HIDES)."""
         for name, proxy in self.field_items.items():
             widget = proxy.widget()
-            if name in CHOICES or name in TOGGLES:
+            if self.node.type_key != "mvsep" and (name in CHOICES or name in TOGGLES):
                 widget.blockSignals(True)
                 if name in CHOICES:
                     widget.setCurrentIndex(max(widget.findData(self.node.values.get(name, "")), 0))
@@ -644,7 +697,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self.inputs += [PortItem(self, False, i) for i in range(len(self.inputs), count)]
         for i, port in enumerate(self.inputs):
             port.set_open(self.node.type.growing and i == count - 1)
-        rect = QRectF(0, 0, NODE_WIDTH, GRID * (self.first_port_row + max(count, len(self.outputs))))
+        rect = QRectF(0, 0, self.width, GRID * (self.first_port_row + max(count, len(self.outputs))))
         if rect != self.rect:
             self.prepareGeometryChange()
             self.rect = rect
@@ -665,22 +718,115 @@ class NodeItem(ShiftSelects, QGraphicsItem):
             widget = self._check_field(name)
         else:
             widget = self._file_field()
+        self._add_widget(name, widget)
+
+    def _add_widget(self, name: str, widget: QWidget) -> None:
         # Captioned fields sit to the right of their caption ("Name:"). A checkbox starts where captions do.
-        caption = FIELD_CAPTIONS.get(name)
+        caption = self.captions.get(name)
         left = self._box_left(caption) if caption else 8 if name in TOGGLES else 6
         widget.setStyleSheet(FIELD_STYLE)
         # Embedded widgets are drawn over their window background colour; without this, the square behind the
         # rounded corners shows as dark specks against the node body.
         widget.setAttribute(Qt.WA_TranslucentBackground)
-        widget.setFixedSize(NODE_WIDTH - left - 6, GRID - 4)
+        widget.setFixedSize(self.width - left - 6, GRID - 4)
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(widget)
         proxy.setPos(left, 0)  # _place_fields puts it in its row
         self.field_items[name] = proxy
 
-    @staticmethod
-    def _box_left(caption: str) -> int:
-        return 8 + QFontMetrics(QApplication.font()).horizontalAdvance(caption) + CAPTION_GAP
+    def _box_left(self, caption: str) -> int:
+        width = QFontMetrics(QApplication.font()).horizontalAdvance(caption)
+        return 8 + min(width, round(self.width * CAPTION_MAX)) + CAPTION_GAP
+
+    # An MVSEP node's fields come from MVSEP's list of models (see catalog.py): its category and model, then the
+    # options that apply to that model. The node is rebuilt whenever they change (EditorScene.rebuild_item).
+
+    def _add_separate_fields(self) -> None:
+        models = catalog()
+        model_id = self.node.values.get("model", "")
+        model = models.model(model_id)
+        if models.models is None:  # not known yet, or couldn't be fetched
+            if model_id:
+                self._add_fixed_model(removed=False)
+            text = strings.MVSEP_MODELS_UNAVAILABLE if models.failed else strings.MVSEP_MODELS_LOADING
+            self._add_note(text)
+            return
+        if model_id and model is None:
+            self._add_fixed_model(removed=True)
+            return
+        node_id = self.node.id
+        self.captions["category"] = strings.CATEGORY_CAPTION
+        self.captions["model"] = strings.MODEL_CAPTION
+        category = ChoiceField()
+        if model is None:
+            category.addItem(strings.CHOOSE_CATEGORY, "")
+        for group, _ in models.groups():
+            category.addItem(group, group)
+        category.setCurrentIndex(max(category.findData(model.group if model else ""), 0))
+        category.currentIndexChanged.connect(
+            lambda index: self._later(lambda scene: scene.choose_category(node_id, category.itemData(index))))
+        self._add_separate_row("category", category)
+        chooser = ChoiceField()
+        if model is None:
+            chooser.addItem(strings.CHOOSE_MODEL, "")
+            chooser.setEnabled(False)
+        else:
+            for other in dict(models.groups())[model.group]:
+                chooser.addItem(other.name, other.id)
+                chooser.setItemData(chooser.count() - 1, other.description, Qt.ToolTipRole)
+            chooser.setCurrentIndex(max(chooser.findData(model.id), 0))
+            chooser.setToolTip(model.description)
+        chooser.currentIndexChanged.connect(
+            lambda index: self._later(lambda scene: scene.choose_model(node_id, chooser.itemData(index))))
+        self._add_separate_row("model", chooser)
+        if model is None:
+            return
+        current = mvsep.values(model, self.node.values)
+        for option_field in mvsep.visible_fields(model, self.node.values):
+            self.captions[option_field.name] = strings.OPTION_CAPTION.format(label=option_field.label)
+            field = ChoiceField()
+            for key, label in option_field.options:
+                field.addItem(label, key)
+            field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + GRID // 2)
+            field.setCurrentIndex(max(field.findData(current[option_field.name]), 0))
+            field.setToolTip(option_field.label)
+            name = option_field.name
+            field.currentIndexChanged.connect(
+                lambda index, name=name, field=field: self._later(
+                    lambda scene: scene.set_option(node_id, name, field.itemData(index))))
+            self._add_separate_row(name, field)
+
+    def _add_separate_row(self, name: str, widget: QWidget) -> None:
+        if isinstance(widget, ChoiceField):
+            widget.view().setMinimumWidth(max(widget.view().minimumWidth(),
+                                              widget.view().sizeHintForColumn(0) + GRID // 2))
+        self._add_widget(name, widget)
+        self.separate_rows.append(name)
+
+    def _add_fixed_model(self, removed: bool) -> None:
+        """The node's model, as saved, when it can't be looked up: shown, but not changeable."""
+        self.captions["model"] = strings.MODEL_CAPTION
+        name = self.node.values.get("model_name") or self.node.values.get("model", "")
+        field = ChoiceField()
+        field.addItem(strings.MODEL_REMOVED.format(name=name) if removed else name, "")
+        field.setEnabled(False)
+        field.setToolTip(strings.MODEL_REMOVED_TIP if removed else name)
+        self._add_separate_row("model", field)
+
+    def _add_note(self, text: str) -> None:
+        label = QLabel(text)
+        label.setStyleSheet(f"color: {PLACEHOLDER_TEXT.name()}; background: transparent;")
+        label.setAttribute(Qt.WA_TranslucentBackground)
+        label.setFixedSize(self.width - 14, GRID - 4)
+        proxy = QGraphicsProxyWidget(self)
+        proxy.setWidget(label)
+        proxy.setPos(8, 0)
+        self.field_items["note"] = proxy
+        self.separate_rows.append("note")
+
+    def _later(self, action) -> None:
+        """Run `action(scene)` once the field that asked has finished emitting: it may rebuild this node."""
+        QTimer.singleShot(0, lambda: self.scene() and action(self.scene()))
 
     def _name_field(self) -> QWidget:
         field = TextField(self.node.values.get("name", ""))
@@ -737,7 +883,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
     @staticmethod
     def _show_file(button: QPushButton, path: str | None) -> None:
         if path:
-            text = button.fontMetrics().elidedText(Path(path).name, Qt.ElideMiddle, NODE_WIDTH - 24)
+            width = NODE_TYPES["input"].width * GRID - 24
+            text = button.fontMetrics().elidedText(Path(path).name, Qt.ElideMiddle, width)
             button.setText(text)
             button.setToolTip(path)
         else:
@@ -747,7 +894,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         return self.rect.adjusted(-1, -1, 1, 1)
 
     def paint(self, painter: QPainter, option, widget=None) -> None:
-        title = QRectF(0, 0, NODE_WIDTH, GRID)
+        title = QRectF(0, 0, self.width, GRID)
 
         painter.setPen(Qt.NoPen)
         painter.setBrush(NODE_BODY)
@@ -765,11 +912,17 @@ class NodeItem(ShiftSelects, QGraphicsItem):
 
         painter.setPen(TEXT)
         painter.drawText(title.adjusted(8, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, self.node.type.title)
-        for row, name in enumerate(self.node.shown_fields(), start=1):
-            if name in FIELD_CAPTIONS:
-                caption = QRectF(8, GRID * row, NODE_WIDTH, GRID)
-                painter.drawText(caption, Qt.AlignLeft | Qt.AlignVCenter, FIELD_CAPTIONS[name])
-        half = NODE_WIDTH / 2 - 10
+        if self.node.type_key == "mvsep":  # running it costs money
+            painter.setPen(PAID)
+            painter.drawText(title.adjusted(0, 0, -8, 0), Qt.AlignRight | Qt.AlignVCenter, strings.PAID_TAG)
+            painter.setPen(TEXT)
+        metrics = painter.fontMetrics()
+        for row, name in enumerate(self._shown(), start=1):
+            if name in self.captions:
+                caption = QRectF(8, GRID * row, self._box_left(self.captions[name]) - 8 - CAPTION_GAP, GRID)
+                text = metrics.elidedText(self.captions[name], Qt.ElideRight, int(caption.width()))
+                painter.drawText(caption, Qt.AlignLeft | Qt.AlignVCenter, text)
+        half = self.width / 2 - 10
         top = self.first_port_row
         for i, port in enumerate(self.inputs):
             name = self.node.type.inputs[0 if self.node.type.growing else i]
@@ -780,9 +933,12 @@ class NodeItem(ShiftSelects, QGraphicsItem):
                 painter.setPen(TEXT)
             else:
                 painter.drawText(label, Qt.AlignLeft | Qt.AlignVCenter, name)
-        for i, name in enumerate(self.node.type.outputs):
-            label = QRectF(NODE_WIDTH / 2, GRID * (top + i), half, GRID)
-            painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, name)
+        for i, name in enumerate(self.node.output_labels()):
+            # Where no input shares the row, a long output name can take the whole width.
+            left = self.width / 2 if i < len(self.inputs) else 10
+            label = QRectF(left, GRID * (top + i), self.width - 10 - left, GRID)
+            text = metrics.elidedText(name, Qt.ElideRight, int(label.width()))
+            painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, text)
 
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionChange:
@@ -847,6 +1003,7 @@ class EditorScene(QGraphicsScene):
         self.sync_wires()
         self.edited.connect(self.update_default_names)
         self.update_default_names()
+        catalog().changed.connect(self._catalog_changed)
 
     def update_default_names(self) -> None:
         """Refresh what blank Name boxes show. An Input's depends on its file; an Output's on its wiring, the
@@ -1020,6 +1177,78 @@ class EditorScene(QGraphicsScene):
         self.edited.emit()
         if name != "name":  # typing a name is committed when the box is left
             self.commit()
+
+    # --- Separate nodes ---
+
+    def choose_category(self, node_id: int, group: str) -> None:
+        """Choose the first of an MVSEP group's models for a Separate node, unless its model is already in it."""
+        node = self.graph.nodes.get(node_id)
+        models = dict(catalog().groups()).get(group)
+        current = catalog().model(node.values.get("model", "")) if node else None
+        if models and not (current and current.group == group):
+            self.choose_model(node_id, models[0].id)
+
+    def choose_model(self, node_id: int, model_id: str) -> None:
+        """Choose a Separate node's model, with its default options. One undo step."""
+        self._set_separation(node_id, catalog().model(model_id), {})
+
+    def set_option(self, node_id: int, name: str, key: str) -> None:
+        """Choose one of a Separate node's options. One undo step."""
+        node = self.graph.nodes.get(node_id)
+        if node is None:
+            return
+        chosen = {option: node.values.get(option, "") for option in SEPARATE_OPTIONS}
+        chosen[name] = key
+        self._set_separation(node_id, catalog().model(node.values.get("model", "")), chosen)
+
+    def _set_separation(self, node_id: int, model: mvsep.Model | None, chosen: dict[str, str]) -> None:
+        """Set a Separate node's model and every option of it (the defaults where not chosen), and its outputs to
+        what that makes: wires stay on outputs that remain."""
+        if node_id not in self.graph.nodes or model is None:
+            return
+        current = mvsep.values(model, chosen)
+        values = {"model": model.id, "model_name": model.name, **current}
+        for name in sorted(FREE_FIELDS):
+            self.graph.set_value(node_id, name, values.get(name, ""))
+        self.graph.set_outputs(node_id, catalog().outputs(model, current))
+        self.rebuild_item(node_id)
+        self.nodes_changed.emit()
+        self.edited.emit()
+        self.commit()
+
+    def use_returned_outputs(self, node_id: int, returned: list[tuple[str, str]]) -> None:
+        """Give an MVSEP node the outputs its separation really returned, where they differ from those it lists:
+        wires stay on outputs that remain. One undo step."""
+        node = self.graph.nodes.get(node_id)
+        if node is None:
+            return
+        outputs = mvsep.merge_outputs(list(node.outputs), returned)
+        if tuple(outputs) == tuple(node.outputs):
+            return
+        self.graph.set_outputs(node_id, outputs)
+        self.rebuild_item(node_id)
+        self.nodes_changed.emit()
+        self.edited.emit()
+        self.commit()
+
+    def rebuild_item(self, node_id: int) -> None:
+        """Replace a node's item with a new one, as when its fields or outputs change, keeping it selected."""
+        old = self.node_items.pop(node_id)
+        selected = old.isSelected()
+        for connection in [c for c in self.wire_items if node_id in (c.src, c.dst)]:
+            self.removeItem(self.wire_items.pop(connection))
+        self.removeItem(old)
+        self._add_item(self.graph.nodes[node_id])
+        self.node_items[node_id].setSelected(selected)
+        self.sync_wires()
+
+    def _catalog_changed(self) -> None:
+        """MVSEP's list of models is known, or changed: show Separate nodes' models and options as they now are.
+        The graph itself is left alone."""
+        for node_id, node in self.graph.nodes.items():
+            if node.type_key == "mvsep":
+                self.rebuild_item(node_id)
+        self.nodes_changed.emit()
 
     def set_setting(self, name: str, value: str) -> None:
         """Change a project-wide setting (see graph.SETTINGS), as one undo step."""
@@ -1618,11 +1847,43 @@ class EditorView(QGraphicsView):
         self.zoom_changed.emit(index)
 
     def wheelEvent(self, event) -> None:
+        if self._open_list_at(event.position().toPoint()):  # scroll the dropdown's opened list rather than zoom
+            self._wheel_scene(event)
+            event.accept()
+            return
         self._wheel_delta += event.angleDelta().y()
         steps = int(self._wheel_delta / WHEEL_NOTCH)  # rounds toward zero, so partial notches carry over
         self._wheel_delta -= steps * WHEEL_NOTCH
         if steps:
             self._set_zoom(self._zoom_index + steps, anchor=event.position().toPoint())
+
+    def _wheel_scene(self, event: QWheelEvent) -> None:
+        """Hand a wheel event to the item under it, as QGraphicsView does, but never on to the view's own scroll bars
+        when the item doesn't take it. The scene finds the opened list itself: a Python reference to the list can
+        outlive it (PySide may hand back a deleted dropdown's list)."""
+        delta = event.angleDelta()
+        horizontal = abs(delta.x()) > abs(delta.y())
+        scene_event = QGraphicsSceneWheelEvent(QEvent.GraphicsSceneWheel)
+        scene_event.setScenePos(self.mapToScene(event.position().toPoint()))
+        scene_event.setScreenPos(event.globalPosition().toPoint())
+        scene_event.setButtons(event.buttons())
+        scene_event.setModifiers(event.modifiers())
+        scene_event.setDelta(delta.x() if horizontal else delta.y())
+        scene_event.setPixelDelta(event.pixelDelta())
+        scene_event.setPhase(event.phase())
+        scene_event.setInverted(event.inverted())
+        scene_event.setOrientation(Qt.Horizontal if horizontal else Qt.Vertical)
+        scene_event.setAccepted(False)
+        QApplication.sendEvent(self.scene(), scene_event)
+
+    def _open_list_at(self, pos: QPoint) -> bool:
+        """Whether viewport point `pos` is over an opened dropdown list. Qt embeds it in the scene as a popup window
+        of its own."""
+        for item in self.items(pos):
+            widget = item.widget() if isinstance(item, QGraphicsProxyWidget) else None
+            if widget is not None and widget.windowType() == Qt.Popup:
+                return True
+        return False
 
     def resizeEvent(self, event) -> None:
         self._recentering = True

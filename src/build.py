@@ -5,10 +5,14 @@ checked or computed. Files are written under temporary names and renamed into pl
 been written, so a failed or cancelled build leaves the export folder as it was.
 """
 
+import hashlib
+import heapq
+import json
 import math
 import os
 import re
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +20,8 @@ from pathlib import Path
 import audio
 import drift
 import fast_drift
+import mvsep
+import remote
 import strings
 from graph import (
     CROSS_CORRELATION,
@@ -26,12 +32,14 @@ from graph import (
     NO_DRIFT,
     RATES,
     RIGHT,
+    SEPARATE_OPTIONS,
     SETTINGS,
     SOXR_QUALITY,
     WHOLE_SAMPLE,
     Graph,
     Node,
 )
+from separations import Separation, SeparationCache
 
 MIX_NAMED_SOURCES = 3  # a Mix of more sources than this is named after the first two: "Drums + Bass + 4 more"
 EXPORT_EXTENSION = ".wav"
@@ -39,10 +47,20 @@ MAX_FILE_NAME = 255  # characters, including the extension
 INVALID_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{n}" for p in ("COM", "LPT") for n in "123456789¹²³"}
 
+# MVSEP's limits on a file a premium account sends
+MAX_MINUTES = 100
+MAX_MEGABYTES = 1000
+WAV_HEADER = 80  # bytes, at most, of a 32-bit float WAV's header (see audio.write_wav)
+
 # Log line kinds
 INFO = "info"
 WARNING = "warning"
 ERROR = "error"
+DONE = "done"  # the line that says the build finished and every file was written
+
+# Step kinds, which decide the order steps run in (see _prioritised)
+SUBMIT = "submit"    # sends audio to MVSEP, or picks up a separation sent before
+COLLECT = "collect"  # waits for a separation and loads its stems
 
 
 class BuildProblems(Exception):
@@ -83,6 +101,8 @@ class Context:
     rate: int                                       # the project's sample rate, which every step works at
     store: dict = field(default_factory=dict)      # results so far, by key
     temps: dict = field(default_factory=dict)      # export file name -> temporary file holding it
+    cache: SeparationCache | None = None           # the project's MVSEP separations
+    runner: remote.SeparationRunner | None = None  # gets separations from MVSEP in the background
 
 
 @dataclass
@@ -91,6 +111,34 @@ class Step:
     action: Callable[[Context], list]               # does the work; returns extra log lines as (kind, text)
     uses: tuple = ()                                # store keys it reads
     notes: tuple = ()                               # log lines as (kind, text), logged as it starts
+    makes: tuple | list = ()                        # store keys it writes
+    kind: str = ""                                  # SUBMIT, COLLECT or "" for local work
+    # The key of the MVSEP job it waits for, if it does. Such a step is shown but not logged: it starts while the
+    # job may still be uploading, which the runner logs.
+    waits_for: str | None = None
+
+
+@dataclass
+class PaidJob:
+    """A separation a build would send to MVSEP, for the user to confirm."""
+
+    source: str                                     # what is separated: "Song"
+    model: str                                      # the model's name
+    seconds: float                                  # how long the audio is, at most
+    credits: int                                    # what it costs; 0 if an earlier build already paid
+    resumed: bool = False                           # an earlier build's job, still running or not downloaded
+
+
+@dataclass
+class SeparateNode:
+    """What a build does for a Separate node: use a saved separation, pick up a job, or start one."""
+
+    key: str                                        # see separation_key
+    cached: Separation | None = None
+    pending: str | None = None                      # the MVSEP job hash of a job an earlier build started
+    model: mvsep.Model | None = None
+    chosen: dict[str, str] = field(default_factory=dict)  # the node's option values
+    credits: int = 0                                # what a new job was confirmed to cost
 
 
 @dataclass
@@ -98,14 +146,14 @@ class Plan:
     steps: list[Step]
     files: list[str]                                # export file names, in the order they are written
     rate: int                                       # the project's sample rate, which every file is written at
+    paid: list[PaidJob] = field(default_factory=list)  # separations to confirm, those already paid for included
+    separations: dict[int, str] = field(default_factory=dict)  # Separate node id -> the key of its separation
+    cache: SeparationCache | None = None
 
-
-def _input_label(node: Node) -> str:
-    name = node.values.get("name", "").strip()
-    if name:
-        return name
-    file = node.values.get("file")
-    return Path(file).name if file else strings.NODE_INPUT
+    @property
+    def credits(self) -> int:
+        """What the build costs, in MVSEP credits."""
+        return sum(job.credits for job in self.paid)
 
 
 def input_name(node: Node) -> str:
@@ -146,7 +194,7 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
         if output == 1:  # what was subtracted: the minus input, aligned first unless told not to
             return strings.SOURCE_ALIGNED.format(source=sources[1]) if node.is_on("align") else sources[1]
         return strings.SOURCE_SUBTRACTED.format(source=sources[0], minus=sources[1])
-    return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.type.outputs[output])
+    return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.output_labels()[output])
 
 
 def _mix_name(node: Node, sources: list[str]) -> str:
@@ -161,6 +209,16 @@ def _mix_name(node: Node, sources: list[str]) -> str:
     if len(named) < len(sources):
         name = strings.MIX_MORE.format(mix=name, count=len(sources) - len(named))
     return name
+
+
+def _describe(graph: Graph, node_id: int, output: int) -> str:
+    """What comes out of a node's output, as the build log names it: as on the canvas ("Song aligned"). Only steps
+    that read a file itself name it by the file ("Loading song.wav")."""
+    node = graph.nodes[node_id]
+    if node.type_key == "input":
+        return input_name(node)
+    sources = [_describe(graph, c.src, c.src_output) for c in graph.sources(node_id)]
+    return _derived_name(node, output, sources)
 
 
 def output_names(graph: Graph) -> dict[int, str]:
@@ -211,10 +269,13 @@ def _needed(graph: Graph, outputs: list[Node]) -> set[int]:
     return needed
 
 
-def make_plan(graph: Graph) -> Plan:
+def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, has_key: bool = False) -> Plan:
     """Check the graph and list the steps to build it. Raises BuildProblems listing everything that's wrong.
 
-    Reads the header of each audio file used, to check it.
+    Reads the header of each audio file used, to check it. For Separate nodes, `catalog` is MVSEP's list of models
+    (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the project's separations and
+    `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file, to tell
+    whether it has been separated before.
     """
     outputs = sorted((n for n in graph.nodes.values() if n.type_key == "output"), key=lambda n: (n.y, n.x, n.id))
     if not outputs:
@@ -241,10 +302,10 @@ def make_plan(graph: Graph) -> Plan:
                     problems.append(strings.NODE_NOT_CONNECTED.format(node=node.type.title))
 
     # Input files.
-    file_info: dict[str, tuple[str, int, int]] = {}  # file key -> (path, rate, channels)
+    file_info: dict[str, tuple[str, int, int, int]] = {}  # file key -> (path, rate, channels, frames)
     for node in sorted((graph.nodes[i] for i in needed if graph.nodes[i].type_key == "input"), key=lambda n: n.id):
         path = node.values.get("file")
-        label = _input_label(node)
+        label = input_name(node)
         if not path:
             problems.append(strings.INPUT_NO_FILE.format(input=label))
             continue
@@ -256,7 +317,7 @@ def make_plan(graph: Graph) -> Plan:
             problems.append(strings.INPUT_PROBLEM.format(input=label, problem=problem))
             continue
         try:
-            rate, channels = audio.info(path)
+            rate, channels, frames = audio.info(path)
         except audio.AudioError as error:
             problems.append(strings.INPUT_PROBLEM.format(input=label, problem=error))
             continue
@@ -264,7 +325,9 @@ def make_plan(graph: Graph) -> Plan:
             problem = strings.AUDIO_TOO_MANY_CHANNELS.format(file=Path(path).name, channels=channels)
             problems.append(strings.INPUT_PROBLEM.format(input=label, problem=problem))
             continue
-        file_info[key] = (path, rate, channels)
+        file_info[key] = (path, rate, channels, frames)
+
+    separates, paid = _check_separates(graph, needed, feeds, file_info, catalog, cache, has_key, problems)
 
     # Output names. Blank names got defaults that can't clash, so only names the user typed can.
     claimed: dict[str, int] = {}  # case-folded file name -> first Output saved under it
@@ -282,14 +345,205 @@ def make_plan(graph: Graph) -> Plan:
 
     if problems:
         raise BuildProblems(problems)
-    return _steps(graph, outputs, feeds, file_info, names)
+    plan = _steps(graph, outputs, feeds, file_info, names, separates)
+    plan.paid = paid
+    plan.cache = cache
+    plan.separations = {node_id: separate.key for node_id, separate in separates.items()}
+    return plan
 
 
-def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str]) -> Plan:
-    """The steps for a graph that passed the checks: what each Output needs, computed as late as possible."""
+# --- Separations ---
+
+_file_hashes: dict[tuple, str] = {}  # (file key, size, modification time) -> sha256 of the file's contents
+_measured: dict[str, int] = {}  # separation key -> the length its audio turned out to be, in frames, when longer
+#                                 than its sources were (see _submit), so that the next build prices it at that
+
+
+def file_hash(path: str) -> str:
+    """The sha256 of a file's contents, remembered while the file stays the same size and age."""
+    stat = os.stat(path)
+    memo = (_file_key(path), stat.st_size, stat.st_mtime_ns)
+    if memo not in _file_hashes:
+        digest = hashlib.sha256()
+        with open(path, "rb") as file:
+            while chunk := file.read(1 << 20):
+                digest.update(chunk)
+        _file_hashes[memo] = digest.hexdigest()
+    return _file_hashes[memo]
+
+
+class _Unknown(Exception):
+    """Something a separation depends on can't be known: a problem already reported."""
+
+
+class _Recipes:
+    """What decides each Separate node's result, and how long its audio can be."""
+
+    def __init__(self, graph: Graph, feeds: dict, file_info: dict) -> None:
+        self.graph = graph
+        self.feeds = feeds
+        self.file_info = file_info
+        self.rate = RATES[graph.setting("rate")]
+        self.resampling = graph.setting("resampling")
+        self.keys: dict[int, str] = {}
+
+    def _input(self, node: Node) -> tuple:
+        found = self.file_info.get(_file_key(node.values.get("file") or ""))
+        if found is None:
+            raise _Unknown
+        return found
+
+    def recipe(self, node_id: int, output: int):
+        """What comes out of a node's output, as plain data: everything that decides it, and nothing else (no
+        names, positions or file paths)."""
+        node = self.graph.nodes[node_id]
+        if node.type_key == "input":
+            path, file_rate, _, _ = self._input(node)
+            try:
+                found = {"file": file_hash(path)}
+            except OSError:
+                raise _Unknown from None
+            if file_rate != self.rate:
+                found["resampled"] = [file_rate, self.resampling]
+            return found
+        if node.type_key == "mvsep":
+            return {"separation": self.key(node_id), "output": node.outputs[output][0]}
+        sources = [self.recipe(c.src, c.src_output) for c in self.graph.sources(node_id)]
+        values = {name: node.choice(name) for name in node.type.fields if name != "name"}
+        return {"type": node.type_key, "output": output, "values": values, "sources": sources}
+
+    def key(self, node_id: int) -> str:
+        """A Separate node's separation key: the sha256 of its recipe."""
+        if node_id not in self.keys:
+            node = self.graph.nodes[node_id]
+            feed = self.feeds.get((node_id, 0))
+            if feed is None:
+                raise _Unknown
+            recipe = {
+                "model": node.values.get("model", ""),
+                "options": {name: node.values[name] for name in SEPARATE_OPTIONS if node.values.get(name)},
+                "format": mvsep.OUTPUT_FORMAT,
+                "rate": self.rate,
+                "audio": self.recipe(*feed),
+            }
+            text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+            self.keys[node_id] = hashlib.sha256(text.encode()).hexdigest()
+        return self.keys[node_id]
+
+    def frames(self, node_id: int, output: int) -> int:
+        """How long a node's output can be, in frames at the project's rate. A processing node's output is as long
+        as its longest source (an Align's, moved later, may be longer: see _measured)."""
+        node = self.graph.nodes[node_id]
+        if node.type_key == "input":
+            _, file_rate, _, frames = self._input(node)
+            return audio.resampled_length(frames, file_rate, self.rate)
+        return max((self.frames(c.src, c.src_output) for c in self.graph.sources(node_id)), default=0)
+
+
+def separation_key(graph: Graph, node_id: int) -> str | None:
+    """The key a Separate node's separation is saved under (see separations.py), or None if it can't be known yet
+    (an input file missing or unreadable, or nothing connected)."""
+    feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
+    file_info = {}
+    for node in graph.nodes.values():
+        if node.type_key == "input" and node.values.get("file"):
+            try:
+                rate, channels, frames = audio.info(node.values["file"])
+            except audio.AudioError:
+                continue
+            file_info[_file_key(node.values["file"])] = (node.values["file"], rate, channels, frames)
+    try:
+        return _Recipes(graph, feeds, file_info).key(node_id)
+    except _Unknown:
+        return None
+
+
+def _check_separates(graph: Graph, needed: set[int], feeds: dict, file_info: dict, catalog,
+                     cache: SeparationCache | None, has_key: bool,
+                     problems: list[str]) -> tuple[dict[int, SeparateNode], list[PaidJob]]:
+    """Check the Separate nodes a build needs, adding to `problems`, and say what the build does for each."""
+    recipes = _Recipes(graph, feeds, file_info)
+    separates: dict[int, SeparateNode] = {}
+    paid: list[PaidJob] = []
+    by_key: dict[str, SeparateNode] = {}
+    needs_key = False
+    for node in sorted((graph.nodes[i] for i in needed if graph.nodes[i].type_key == "mvsep"), key=lambda n: n.id):
+        model_id = node.values.get("model", "")
+        if not model_id:
+            problems.append(strings.SEPARATE_NO_MODEL.format(node=node.type.title))
+            continue
+        model_name = node.values.get("model_name") or model_id
+        try:
+            key = recipes.key(node.id)
+            frames = max(recipes.frames(*feeds[(node.id, 0)]), _measured.get(key, 0))
+        except _Unknown:
+            continue  # its input isn't connected, or an input file can't be read: already reported
+        source = _describe(graph, *feeds[(node.id, 0)])
+        connected = sorted({c.src_output for c in graph.connections if c.src == node.id and c.dst in needed})
+        if key in by_key:  # another node separates the same audio the same way
+            separates[node.id] = by_key[key]
+            continue
+        cached = cache.get(key) if cache else None
+        if cached:
+            separates[node.id] = by_key[key] = SeparateNode(key, cached=cached)
+            for index in connected:
+                if node.outputs[index][0] not in cached.outputs:
+                    problems.append(strings.SEPARATE_OUTPUT_GONE.format(model=cached.model_name,
+                                                                         output=node.outputs[index][1]))
+            continue
+        model = catalog.model(model_id) if catalog is not None else None
+        if model is None:
+            if catalog is None or catalog.models is None:
+                problems.append(strings.SEPARATE_NO_CATALOG.format(source=source, model=model_name))
+            else:
+                problems.append(strings.SEPARATE_MODEL_REMOVED.format(source=source, model=model_name))
+            continue
+        chosen = {name: node.values.get(name, "") for name in SEPARATE_OPTIONS}
+        invalid = mvsep.invalid_options(model, chosen)
+        for option in invalid:
+            problems.append(strings.SEPARATE_OPTION_REMOVED.format(option=option.rstrip(":"), model=model.name))
+        if invalid:
+            continue
+        produced = {output_key for output_key, _ in catalog.outputs(model, chosen)}
+        for index in connected:
+            if node.outputs[index][0] not in produced:
+                problems.append(strings.SEPARATE_OUTPUT_GONE.format(model=model.name, output=node.outputs[index][1]))
+        seconds = frames / recipes.rate
+        pending = cache.store.pending(key) if cache and cache.store else None
+        separate = SeparateNode(key, pending=pending, model=model, chosen=chosen)
+        separates[node.id] = by_key[key] = separate
+        if pending:
+            paid.append(PaidJob(source, model.name, seconds, 0, resumed=True))
+            continue
+        needs_key = needs_key or not has_key
+        problem = _too_large(source, frames, recipes.rate)
+        if problem:
+            problems.append(problem)
+        separate.credits = mvsep.credits(model, chosen, seconds)
+        paid.append(PaidJob(source, model.name, seconds, separate.credits))
+    if needs_key:
+        problems.append(strings.SEPARATE_NO_KEY)
+    return separates, paid
+
+
+def _too_large(source: str, frames: int, rate: int) -> str | None:
+    """Why MVSEP won't take audio this long as a 32-bit float stereo WAV, if it won't."""
+    if frames > MAX_MINUTES * 60 * rate:
+        return strings.SEPARATE_TOO_LONG.format(source=source, minutes=MAX_MINUTES)
+    if frames * audio.CHANNELS * 4 + WAV_HEADER > MAX_MEGABYTES * 1_000_000:
+        return strings.SEPARATE_TOO_BIG.format(source=source, size=MAX_MEGABYTES)
+    return None
+
+
+def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
+           separates: dict[int, SeparateNode]) -> Plan:
+    """The steps for a graph that passed the checks: what each Output needs, computed as late as possible, then
+    ordered so that separations start as early as they can (see _prioritised)."""
     steps: list[Step] = []
     done: set = set()  # store keys some step already produces
     subtracted: dict[int, tuple] = {}  # by Subtract node id, the store key of what it subtracted
+    sent: set[str] = set()  # separation keys some step sends or picks up
+    collects: dict[int, tuple[Step, list]] = {}  # by Separate node id, its Collect step and the outputs it loads
     rate = RATES[graph.setting("rate")]
     resampling = graph.setting("resampling")
     quality = SOXR_QUALITY.get(resampling)  # None for exact resampling
@@ -300,11 +554,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         method = strings.METHOD_SOXR.format(quality=label.lower())
 
     def describe(node_id: int, output: int) -> str:
-        node = graph.nodes[node_id]
-        if node.type_key == "input":
-            return _input_label(node)
-        sources = [describe(c.src, c.src_output) for c in graph.sources(node_id)]
-        return _derived_name(node, output, sources)
+        return _describe(graph, node_id, output)
 
     def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
                   match: bool) -> None:
@@ -318,23 +568,24 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
                                  quality),
-                          uses=(source, reference), notes=notes))
+                          uses=(source, reference), notes=notes, makes=(key,)))
 
     def require(node_id: int, output: int) -> tuple:
         """Add the steps that produce this node output, if not already there; return its store key."""
         node = graph.nodes[node_id]
         if node.type_key == "input":
-            path, file_rate, channels = file_info[_file_key(node.values["file"])]
+            path, file_rate, _, _ = file_info[_file_key(node.values["file"])]
             key = ("file", _file_key(path))
             if key not in done:
                 done.add(key)
+                raw = ("raw", key[1])
                 steps.append(Step(strings.STEP_LOAD.format(file=Path(path).name),
-                                  _load(path, key, file_rate != rate)))
+                                  _load(path, key, file_rate != rate), makes=(raw if file_rate != rate else key,)))
                 if file_rate != rate:
-                    raw = ("raw", key[1])
                     label = strings.STEP_RESAMPLE.format(file=Path(path).name, rate=file_rate, target=rate,
                                                          method=method)
-                    steps.append(Step(label, _resample(path, raw, key, file_rate, quality), uses=(raw,)))
+                    steps.append(Step(label, _resample(path, raw, key, file_rate, quality), uses=(raw,),
+                                      makes=(key,)))
             return key
         if node.type_key == "split_mid_side":
             keys = (("node", node_id, 0), ("node", node_id, 1))
@@ -344,7 +595,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 name = describe(*feeds[(node_id, 0)])
                 label = strings.STEP_SPLIT.format(source=name)
                 algorithm = node.choice("algorithm")
-                steps.append(Step(label, _split(source, keys, name, algorithm), uses=(source,)))
+                steps.append(Step(label, _split(source, keys, name, algorithm), uses=(source,), makes=keys))
             return keys[output]
         if node.type_key == "invert":
             key = ("node", node_id, 0)
@@ -354,7 +605,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 name = describe(*feeds[(node_id, 0)])
                 channels = {LEFT: (0,), RIGHT: (1,)}.get(node.choice("channels"), (0, 1))
                 steps.append(Step(strings.STEP_INVERT.format(source=name), _invert(source, key, name, channels),
-                                  uses=(source,)))
+                                  uses=(source,), makes=(key,)))
             return key
         if node.type_key == "align":
             key = ("node", node_id, 0)
@@ -381,7 +632,8 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                     minus = aligned
                 subtracted[node_id] = minus
                 steps.append(Step(strings.STEP_SUBTRACT.format(source=name, minus=minus_name),
-                                  _subtract(source, minus, key, name, minus_name), uses=(source, minus)))
+                                  _subtract(source, minus, key, name, minus_name), uses=(source, minus),
+                                  makes=(key,)))
             # The second output is what was subtracted, so that adding it to the first gives back the audio.
             return key if output == 0 else subtracted[node_id]
         if node.type_key == "mix":
@@ -392,9 +644,46 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 done.add(key)
                 name = describe(node_id, 0)
                 steps.append(Step(strings.STEP_MIX.format(sources=name), _mix(tracks, key, name),
-                                  uses=tracks))
+                                  uses=tracks, makes=(key,)))
             return key
+        if node.type_key == "mvsep":
+            return require_separation(node, output)
         raise ValueError(f"can't compute a {node.type.title} node")
+
+    def require_separation(node: Node, output: int) -> tuple:
+        """A Separate node's output: sent to MVSEP (once for all nodes separating the same audio the same way) by
+        a Submit step, then waited for and loaded by the node's Collect step."""
+        separate = separates[node.id]
+        key = ("node", node.id, output)
+        if node.id not in collects:
+            name = describe(*feeds[(node.id, 0)])
+            labels = dict(node.outputs)
+            submitted = ("submitted", separate.key)
+            if separate.cached:
+                label, uses = strings.STEP_CACHED.format(source=name), ()
+            else:
+                if separate.key not in sent:
+                    sent.add(separate.key)
+                    if separate.pending:
+                        steps.append(Step(strings.STEP_RESUME.format(source=name),
+                                          _resume(separate, name, labels), makes=(submitted,), kind=SUBMIT))
+                    else:
+                        source = require(*feeds[(node.id, 0)])
+                        steps.append(Step(strings.STEP_SEND.format(source=name, model=separate.model.name),
+                                          _submit(source, separate, name, labels), uses=(source,),
+                                          makes=(submitted,), kind=SUBMIT))
+                label, uses = strings.STEP_COLLECT.format(source=name), (submitted,)
+            wanted: list = []  # (output index, output key, label) of each output to load
+            step = Step(label, _collect(node.id, separate, wanted, name, quality), uses=uses, makes=[], kind=COLLECT,
+                        waits_for=None if separate.cached else separate.key)
+            collects[node.id] = (step, wanted)
+            steps.append(step)
+        step, wanted = collects[node.id]
+        if key not in done:
+            done.add(key)
+            wanted.append((output, *node.outputs[output]))
+            step.makes.append(key)
+        return key
 
     files = []
     for node in outputs:
@@ -402,7 +691,58 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         key = require(*feeds[(node.id, 0)])
         steps.append(Step(strings.STEP_WRITE.format(file=file_name), _write(key, file_name), uses=(key,)))
         files.append(file_name)
-    return Plan(steps, files, rate)
+    return Plan(_prioritised(steps), files, rate)
+
+
+def _dependencies(steps: list[Step]) -> tuple[list[set[int]], list[list[int]]]:
+    """For each step, the steps it needs, and the steps that need it, by index."""
+    producer = {key: index for index, step in enumerate(steps) for key in step.makes}
+    needs = [{producer[key] for key in step.uses if key in producer} for step in steps]
+    needed_by: list[list[int]] = [[] for _ in steps]
+    for index, found in enumerate(needs):
+        for other in found:
+            needed_by[other].append(index)
+    return needs, needed_by
+
+
+def _priorities(steps: list[Step], needs: list[set[int]], needed_by: list[list[int]]) -> list[tuple[int, int]]:
+    """How urgent each step is, most urgent lowest. MVSEP is nearly always the slowest part of a build, and the one
+    most likely to fail, so separations start as early as they can: first what sends audio to MVSEP (and the steps
+    it needs), then local work that doesn't need a separation, then waiting for separations and what needs them.
+    Within each, waiting for MVSEP comes after anything that can run at once."""
+    def closure(start: list[int], links: list) -> set[int]:
+        found, stack = set(), list(start)
+        while stack:
+            index = stack.pop()
+            if index not in found:
+                found.add(index)
+                stack.extend(links[index])
+        return found
+
+    early = closure([i for i, step in enumerate(steps) if step.kind == SUBMIT], needs)
+    late = closure([i for i, step in enumerate(steps) if step.kind == COLLECT], needed_by)
+    tier = [0 if i in early else 2 if i in late else 1 for i in range(len(steps))]
+    return [(tier[i], int(step.waits_for is not None)) for i, step in enumerate(steps)]
+
+
+def _prioritised(steps: list[Step]) -> list[Step]:
+    """The steps in the order a build expects to run them (see _priorities): a step always comes after those it
+    needs; otherwise steps keep their order. A build may still run steps that wait for MVSEP in another order, as
+    their results arrive (see run)."""
+    needs, needed_by = _dependencies(steps)
+    priority = _priorities(steps, needs, needed_by)
+    waiting = [len(found) for found in needs]
+    ready = [(*priority[i], i) for i in range(len(steps)) if not waiting[i]]
+    heapq.heapify(ready)
+    ordered = []
+    while ready:
+        *_, index = heapq.heappop(ready)
+        ordered.append(steps[index])
+        for other in needed_by[index]:
+            waiting[other] -= 1
+            if not waiting[other]:
+                heapq.heappush(ready, (*priority[other], other))
+    return ordered
 
 
 # --- Step actions ---
@@ -563,43 +903,168 @@ def _write(key: tuple, file_name: str):
     return action
 
 
+def _submit(source: tuple, separate: SeparateNode, name: str, labels: dict[str, str]):
+    """Write the audio to separate to a temporary WAV and queue it to be sent to MVSEP, unless it would cost more
+    than the user confirmed: its length was estimated, and some processing (an Align) can make it longer."""
+    def action(ctx: Context) -> list:
+        samples = ctx.store[source]
+        model, chosen = separate.model, separate.chosen
+        seconds = len(samples) / ctx.rate
+        problem = _too_large(name, len(samples), ctx.rate)
+        if problem:
+            raise BuildError(problem)
+        credits = mvsep.credits(model, chosen, seconds)
+        if credits > separate.credits:
+            _measured[separate.key] = len(samples)
+            raise BuildError(strings.SEPARATE_LONGER_THAN_CONFIRMED.format(
+                source=name, credits=credits, confirmed=separate.credits))
+        try:
+            fd, temp = tempfile.mkstemp(prefix="stemgraph-", suffix=".wav")
+            os.close(fd)
+        except OSError as error:
+            raise BuildError(strings.CANT_WRITE_TEMP.format(source=name, reason=error.strerror or error)) from None
+        try:
+            audio.write_wav(temp, audio.to_float32(samples), ctx.rate)
+        except OSError as error:
+            _remove(temp)
+            raise BuildError(strings.CANT_WRITE_TEMP.format(source=name, reason=error.strerror or error)) from None
+        except BaseException:
+            _remove(temp)
+            raise
+        ctx.runner.upload(remote.Job(
+            separate.key, name, model.id, model.name, mvsep.request_options(model, chosen), labels, wav=temp))
+        return []
+    return action
+
+
+def _resume(separate: SeparateNode, name: str, labels: dict[str, str]):
+    """Pick up the job an earlier build started for this separation, which MVSEP may still be working on."""
+    def action(ctx: Context) -> list:
+        model, chosen = separate.model, separate.chosen
+        ctx.runner.resume(remote.Job(separate.key, name, model.id, model.name, mvsep.request_options(model, chosen),
+                                     labels, hash=separate.pending))
+        return []
+    return action
+
+
+def _collect(node_id: int, separate: SeparateNode, wanted: list, name: str, quality: str | None):
+    """Wait for a separation (or find it saved), then load the stems `wanted` as (output index, output key,
+    label), resampled to the project's rate."""
+    def action(ctx: Context) -> list:
+        if separate.cached:
+            separation = ctx.cache.get(separate.key)
+            if separation is None:
+                raise BuildError(strings.SEPARATION_MISSING.format(source=name))
+        else:
+            separation = ctx.runner.wait(separate.key)
+        for index, output, label in wanted:
+            if output not in separation.outputs:
+                raise BuildError(strings.SEPARATION_OUTPUT_MISSING.format(
+                    source=name, output=label, outputs=", ".join(separation.outputs.values())))
+            try:
+                with ctx.cache.open(separate.key, output) as file:
+                    samples, rate, _ = audio.read(file, f"{output}.wav")
+                if rate != ctx.rate:
+                    if quality is None:
+                        samples = audio.resample(samples, rate, ctx.rate, ctx.cancelled)
+                    else:
+                        samples = audio.resample_soxr(samples, rate, ctx.rate, quality, ctx.cancelled)
+            except audio.AudioError as error:
+                raise BuildError(str(error)) from None
+            except (OSError, KeyError):  # gone from the per-user store, or the project file
+                raise BuildError(strings.SEPARATION_MISSING.format(source=name)) from None
+            except MemoryError:
+                raise BuildError(strings.NO_MEMORY_COLLECT.format(source=name)) from None
+            ctx.store[("node", node_id, index)] = samples
+        return []
+    return action
+
+
+def _remove(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 # --- Running ---
 
 def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: Callable[[str, str], None],
-        cancelled: Callable[[], bool]) -> bool:
+        cancelled: Callable[[], bool], token: str | None = None, client=mvsep) -> bool:
     """Carry out the plan, writing the files into `folder`. Returns True if every file was written.
 
     `step_started(index, label)` is called as each step starts (index from 0), and `log(kind, text)` for each log
     line. `cancelled()` is checked between steps and during long ones; a cancelled build writes nothing.
-    """
-    last_use: dict = {}
-    for index, step in enumerate(plan.steps):
-        for key in step.uses:
-            last_use[key] = index
 
-    ctx = Context(folder, cancelled, plan.rate)
+    Separations are sent to MVSEP with the API key `token`, and got in the background while local steps run (see
+    remote.py), with `client` (the mvsep module, or a stand-in for tests). `log` is then also called from other
+    threads. A failed separation fails the build at once. Steps run in the plan's order, except that those waiting
+    for MVSEP run as their results arrive.
+    """
+    steps = plan.steps
+    needs, needed_by = _dependencies(steps)
+    priority = _priorities(steps, needs, needed_by)
+    waiting = [len(found) for found in needs]
+    ready = {index for index in range(len(steps)) if not waiting[index]}
+    users = Counter(key for step in steps for key in step.uses)  # steps yet to run that read each result
+
+    runner = None
+    if any(step.kind == SUBMIT for step in plan.steps):
+        runner = remote.SeparationRunner(token or "", plan.cache, log, cancelled, client)
+
+    def stopped() -> bool:  # cancelled, or a separation failed
+        return cancelled() or (runner is not None and runner.failure is not None)
+
+    def next_step() -> int:
+        """The most urgent step that can run. If that's waiting for MVSEP, wait for whichever of the results
+        awaited as urgently comes first, so what it unblocks (another separation, say) can start at once."""
+        best = min(ready, key=lambda index: (priority[index], index))
+        if steps[best].waits_for is None or runner is None:
+            return best
+        awaited = sorted(index for index in ready if priority[index] == priority[best])
+        key = runner.wait_any([steps[index].waits_for for index in awaited])
+        return next(index for index in awaited if steps[index].waits_for == key)
+
+    ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner)
     try:
-        for index, step in enumerate(plan.steps):
-            if cancelled():
+        for count in range(len(steps)):
+            if runner:
+                runner.check()
+            if stopped():
                 raise audio.Cancelled
-            step_started(index, step.label)
-            log(INFO, step.label)
+            index = next_step()
+            ready.remove(index)
+            step = steps[index]
+            step_started(count, step.label)
+            if step.waits_for is None:
+                log(INFO, step.label)
             for kind, text in step.notes:
                 log(kind, text)
             for kind, text in step.action(ctx):
                 log(kind, text)
-            for key in [k for k, last in last_use.items() if last == index]:
-                ctx.store.pop(key, None)  # nothing later needs it; free the memory
+            for key in step.uses:
+                users[key] -= 1
+                if not users[key]:
+                    ctx.store.pop(key, None)  # nothing later needs it; free the memory
+            for other in needed_by[index]:
+                waiting[other] -= 1
+                if not waiting[other]:
+                    ready.add(other)
 
-        if cancelled():
+        if runner:
+            runner.check()
+        if stopped():
             raise audio.Cancelled
         for file_name, temp in list(ctx.temps.items()):
             os.replace(temp, os.path.join(folder, file_name))
             del ctx.temps[file_name]
     except audio.Cancelled:
-        log(INFO, strings.LOG_CANCELLED)
+        if runner and runner.failure and not cancelled():
+            log(ERROR, str(runner.failure))
+        else:
+            log(INFO, strings.LOG_CANCELLED)
         return False
-    except BuildError as error:
+    except (BuildError, remote.BuildFailure) as error:
         log(ERROR, str(error))
         return False
     except OSError as error:
@@ -609,13 +1074,12 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
         log(ERROR, strings.NO_MEMORY_BUILD)
         return False
     finally:
+        if runner:
+            runner.stop()
         for temp in ctx.temps.values():
-            try:
-                os.remove(temp)
-            except OSError:
-                pass
+            _remove(temp)
     count = len(plan.files)
-    log(INFO, (strings.LOG_DONE_ONE if count == 1 else strings.LOG_DONE_MANY).format(count=count, folder=folder))
+    log(DONE, (strings.LOG_DONE_ONE if count == 1 else strings.LOG_DONE_MANY).format(count=count, folder=folder))
     return True
 
 
