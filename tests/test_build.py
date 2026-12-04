@@ -256,14 +256,15 @@ def test_exhaustive_clock_drift_warns_that_it_may_take_minutes_as_the_step_start
 
 
 def add_align(g: Graph, source: int | None, reference: int | None, drift="off") -> int:
-    """An Align node; clock drift correction is off unless asked for, so the lag-only tests stay exact. (Turning it
-    off takes GCC-PHAT by name: Auto stands for the default settings.)"""
+    """An Align node aligning `source` to `reference` (its second and first inputs, as a Subtract's); clock drift
+    correction is off unless asked for, so the lag-only tests stay exact. (Turning it off takes GCC-PHAT by name:
+    Auto stands for the default settings.)"""
     node = g.add_node("align", 250, 0)
     set_drift(g, node.id, drift)
-    if source is not None:
-        g.connect(source, 0, node.id, 0)
     if reference is not None:
-        g.connect(reference, 0, node.id, 1)
+        g.connect(reference, 0, node.id, 0)
+    if source is not None:
+        g.connect(source, 0, node.id, 1)
     return node.id
 
 
@@ -292,7 +293,7 @@ def test_build_aligns_audio_to_the_reference(tmp_path, alignment, lag):
         g.set_setting("resampling", "exact")  # (High leaves out the top of the band, which this noise fills)
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
-        "Loading stem.wav", "Loading mix.wav", "Aligning Stem to Mix", "Writing Aligned.wav"]
+        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Writing Aligned.wav"]  # inputs in order
     x = soundfile.read(stem, dtype="float64")[0]
     if alignment == "":
         result, expected = read(out / "Aligned.wav"), audio.shift(x, lag)
@@ -434,6 +435,9 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     g = Graph()
     add_output(g, "Out", add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav")), None))
     assert problems(g) == ["The reference input of Align has nothing connected to it."]
+    g = Graph()
+    add_output(g, "Out", add_align(g, None, add_input(g, "Song", tone(tmp_path / "song.wav"))))
+    assert problems(g) == ["The audio input of Align has nothing connected to it."]
 
 
 def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off") -> int:
@@ -719,8 +723,8 @@ def test_alignment_log_gives_milliseconds_at_the_project_rate(tmp_path):
     g.set_value(align, "alignment", "gcc_phat")  # (Auto would hide the settings below)
     g.set_value(align, "drift", "off")
     g.set_value(align, "precision", "whole_sample")
-    g.connect(add_input(g, "Stem", stem), 0, align, 0)
-    g.connect(add_input(g, "Later", str(later), y=100), 0, align, 1)
+    g.connect(add_input(g, "Later", str(later), y=100), 0, align, 0)
+    g.connect(add_input(g, "Stem", stem), 0, align, 1)
     add_output(g, "Out", align)
     ok, _, lines = run(make_plan(g), out)
     assert ok and (build.INFO, "Moved Stem later by 48 samples (1.000 ms).") in lines

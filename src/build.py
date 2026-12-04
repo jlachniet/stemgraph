@@ -139,7 +139,7 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
     if node.type_key == "invert":
         return strings.SOURCE_INVERTED.format(source=sources[0])
     if node.type_key == "align":
-        return strings.SOURCE_ALIGNED.format(source=sources[0])
+        return strings.SOURCE_ALIGNED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "mix":
         return _mix_name(node, sources)
     if node.type_key == "subtract":
@@ -354,11 +354,11 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         if node.type_key == "align":
             key = ("node", node_id, 0)
             if key not in done:
-                source = require(*feeds[(node_id, 0)])
-                reference = require(*feeds[(node_id, 1)])
+                reference = require(*feeds[(node_id, 0)])
+                source = require(*feeds[(node_id, 1)])
                 done.add(key)
-                name = describe(*feeds[(node_id, 0)])
-                reference_name = describe(*feeds[(node_id, 1)])
+                reference_name = describe(*feeds[(node_id, 0)])
+                name = describe(*feeds[(node_id, 1)])
                 add_align(source, reference, key, name, reference_name, node, match=node.choice("polarity") != KEEP)
             return key
         if node.type_key == "subtract":

@@ -115,7 +115,7 @@ TOGGLES = {"align": ("alignment", "drift", "precision")}
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
     "align": NodeType(
-        strings.NODE_ALIGN, (strings.PORT_AUDIO, strings.PORT_REFERENCE), (strings.PORT_AUDIO,),
+        strings.NODE_ALIGN, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,),
         fields=("alignment", "drift", "precision", "polarity"),
     ),
     "split_mid_side": NodeType(
@@ -344,7 +344,7 @@ class Graph:
             for n in sorted(piece.nodes.values(), key=lambda n: n.id)
         ]
         connections = [[c.src, c.src_output, c.dst, c.dst_input] for c in in_order(piece.connections)]
-        return {"format": FRAGMENT_FORMAT, "nodes": nodes, "connections": connections}
+        return {"format": FRAGMENT_FORMAT, "version": FRAGMENT_VERSION, "nodes": nodes, "connections": connections}
 
     def paste(self, piece: "Graph", x: float, y: float) -> list[int]:
         """Add a copy of every node and connection in `piece`, with the top-left node corner at (x, y). Typed names
@@ -390,6 +390,18 @@ class Graph:
 
 
 FRAGMENT_FORMAT = "stemgraph-nodes"
+FRAGMENT_VERSION = 2  # clipboard data without a version is version 1
+ALIGN_REFERENCE_FIRST = 2  # the project and clipboard version from which an Align's reference is its first input
+
+
+def upgrade_connections(types: dict, connections: list, version: int) -> list:
+    """[src, src_output, dst, dst_input] connections from project or clipboard data of `version`, as this version
+    numbers inputs: before ALIGN_REFERENCE_FIRST, an Align's inputs were audio then reference, the other way round
+    from a Subtract's. `types` maps node ids to type keys."""
+    if version >= ALIGN_REFERENCE_FIRST:
+        return connections
+    return [[*entry[:3], 1 - entry[3]] if len(entry) == 4 and types.get(entry[2]) == "align" and entry[3] in (0, 1)
+            else entry for entry in connections]
 
 
 def in_order(connections) -> list[Connection]:
@@ -404,6 +416,9 @@ def load_fragment(data) -> Graph | None:
     try:
         if data.get("format") != FRAGMENT_FORMAT:
             return None
+        version = data.get("version", 1)
+        if isinstance(version, bool) or not isinstance(version, int) or version > FRAGMENT_VERSION:
+            return None
         piece = Graph()
         for entry in data["nodes"]:
             ints = [entry["id"], entry["x"], entry["y"]]
@@ -417,6 +432,7 @@ def load_fragment(data) -> Graph | None:
         entries = data["connections"]
         if any(len(entry) != 4 for entry in entries):
             return None
+        entries = upgrade_connections({n.id: n.type_key for n in piece.nodes.values()}, entries, version)
         for entry in sorted(entries, key=lambda e: (e[2], e[3], e[0], e[1])):
             if piece.connect(*entry) is None:
                 return None

@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from graph import Graph
+from graph import Connection, Graph
 from project import (
     FORMAT,
     VERSION,
@@ -245,6 +245,18 @@ def test_auto_with_settings_of_its_own_loads_as_the_choice_it_stood_for():
     node["values"] = {"alignment": "", "drift": ""}  # nothing of its own
     loaded, _ = loads(project_text(nodes=[node]), ".")
     assert loaded.nodes[1].choice("alignment") == "gcc_phat" and loaded.nodes[1].values.get("alignment", "") == ""
+
+
+def test_an_align_from_a_version_1_file_keeps_its_wires():
+    """Version 1 files numbered an Align's inputs audio then reference; they're now reference then audio."""
+    nodes = [{"id": i, "type": t, "x": 0, "y": 0, "values": {}} for i, t in ((1, "input"), (2, "input"), (3, "align"),
+                                                                             (4, "subtract"))]
+    wires = [dict(zip(("src", "src_output", "dst", "dst_input"), wire, strict=True))
+             for wire in ((1, 0, 3, 0), (2, 0, 3, 1), (2, 0, 4, 0), (1, 0, 4, 1))]
+    loaded, _ = loads(project_text(version=1, nodes=nodes, connections=wires), ".")
+    assert loaded.connections == {Connection(2, 0, 3, 0), Connection(1, 0, 3, 1),  # Align: swapped
+                                  Connection(2, 0, 4, 0), Connection(1, 0, 4, 1)}  # Subtract: as it was
+    assert json.loads(dumps(loaded, ViewState(), "."))["version"] == 2
 
 
 def test_rejects_unknown_alignment():
