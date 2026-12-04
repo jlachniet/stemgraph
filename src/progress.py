@@ -1,5 +1,5 @@
-"""The build progress window: the current step, "Step 3 of 7", and a log. The build runs on a background
-thread."""
+"""The build progress window: the current step, "Step 3/7" with what the build is waiting on ("Step 3/7 ·
+uploading to MVSEP"), and a log. The build runs on a background thread."""
 
 import html
 import threading
@@ -30,6 +30,7 @@ TOP_MARGIN = 8  # the title bar already sets the dialog's contents apart
 
 class BuildThread(QThread):
     step_started = Signal(int, str)
+    activity = Signal(str)  # what the build is waiting on: an ACTIVITY_ string
     logged = Signal(str, str)  # kind, text
     finished_build = Signal(bool)  # True if every file was written
 
@@ -42,7 +43,7 @@ class BuildThread(QThread):
 
     def run(self) -> None:
         ok = build.run(self.plan, self.folder, self.step_started.emit, self.logged.emit,
-                       self.cancel_requested.is_set, self.token)
+                       self.cancel_requested.is_set, self.token, activity=self.activity.emit)
         self.finished_build.emit(ok)
 
 
@@ -55,6 +56,8 @@ class ProgressDialog(QDialog):
         self.folder = folder
         self.total = len(plan.steps)
         self.succeeded = False
+        self.shown_count = 0  # the step count shown
+        self.activity_text = ""  # what the build is waiting on, shown after the step count while it runs
 
         self.step = QLabel(strings.STARTING)
         font = self.step.font()
@@ -89,6 +92,7 @@ class ProgressDialog(QDialog):
 
         self.thread = BuildThread(plan, folder, token)
         self.thread.step_started.connect(self._step_started)
+        self.thread.activity.connect(self._activity)
         self.thread.logged.connect(self._logged)
         self.thread.finished_build.connect(self._finished)
 
@@ -100,11 +104,20 @@ class ProgressDialog(QDialog):
         return self.thread.isRunning() or self.close_button.isHidden()
 
     def _show_count(self, done: int) -> None:
-        self.count.setText(strings.STEP_COUNT.format(done=done, total=self.total))
+        self.shown_count = done
+        if self.activity_text:
+            text = strings.STEP_COUNT_ACTIVITY.format(done=done, total=self.total, activity=self.activity_text)
+        else:
+            text = strings.STEP_COUNT.format(done=done, total=self.total)
+        self.count.setText(text)
 
     def _step_started(self, index: int, label: str) -> None:
         self.step.setText(label)
         self._show_count(index + 1)
+
+    def _activity(self, text: str) -> None:
+        self.activity_text = text
+        self._show_count(self.shown_count)
 
     def _logged(self, kind: str, text: str) -> None:
         color = LOG_COLORS[kind]
@@ -113,6 +126,8 @@ class ProgressDialog(QDialog):
     def _finished(self, ok: bool) -> None:
         self.thread.wait()
         self.succeeded = ok
+        self.activity_text = ""
+        self._show_count(self.shown_count)
         if ok:
             self.step.setText(strings.DONE)
             self._show_count(self.total)

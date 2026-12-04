@@ -48,6 +48,20 @@ class Job:
     error: Exception | None = None
     separation: Separation | None = None
     phase: str = ""                # where it is: "upload", "queued", "separating", "download" or ""
+    position: int | None = None    # its place in MVSEP's queue, while queued, if MVSEP says
+
+
+PHASES = ("upload", "queued", "separating", "download")  # in order
+
+
+def _activity(job: Job) -> str:
+    """What waiting for a job waits on, as shown next to the step count."""
+    if job.phase == "queued":
+        if job.position is not None:
+            return strings.ACTIVITY_QUEUE_POSITION.format(position=job.position)
+        return strings.ACTIVITY_QUEUED
+    return {"upload": strings.ACTIVITY_UPLOAD, "separating": strings.ACTIVITY_SEPARATING,
+            "download": strings.ACTIVITY_DOWNLOAD}.get(job.phase, strings.ACTIVITY_PROCESSING)
 
 
 class SeparationRunner:
@@ -89,25 +103,37 @@ class SeparationRunner:
         self.jobs[job.key] = job
         self._poll(job)
 
-    def wait(self, key: str) -> Separation:
+    def wait(self, key: str, tick: Callable[[], None] | None = None) -> Separation:
         """Block until a job's files are downloaded, and return its separation. Raises Cancelled if the build is
-        cancelled, or the job's error, or any other job's: one failure fails the build at once."""
+        cancelled, or the job's error, or any other job's: one failure fails the build at once. `tick()`, if
+        given, is called while it waits."""
         job = self.jobs[key]
         while not job.done.wait(0.1):
             self.check()
+            if tick:
+                tick()
         if job.error:
             raise job.error
         return job.separation
 
-    def wait_any(self, keys: list[str]) -> str:
+    def wait_any(self, keys: list[str], tick: Callable[[], None] | None = None) -> str:
         """Block until any of these jobs is done (or has failed), and return its key: the first listed, if several
-        are. Raises Cancelled if the build is cancelled, or any job's error."""
+        are. Raises Cancelled if the build is cancelled, or any job's error. `tick()`, if given, is called while
+        it waits."""
         while True:
             for key in keys:
                 if self.jobs[key].done.is_set():
                     return key
             self.check()
+            if tick:
+                tick()
             time.sleep(0.05)
+
+    def activity(self, keys: list[str]) -> str:
+        """What waiting for any of these jobs waits on: the phase of whichever is furthest along."""
+        jobs = [job for job in (self.jobs[key] for key in keys) if not job.done.is_set()]
+        furthest = max(jobs, key=lambda job: PHASES.index(job.phase) if job.phase in PHASES else -1, default=None)
+        return _activity(furthest) if furthest else strings.ACTIVITY_PROCESSING
 
     def check(self) -> None:
         """Raise the first failure of any job, or Cancelled once the build is cancelled."""
@@ -224,6 +250,7 @@ class SeparationRunner:
     def _follow(self, job: Job, found: mvsep.Status, positions: dict) -> None:
         """Log and act on what a poll found."""
         if found.state in mvsep.WAITING:
+            job.position = found.queue
             if found.queue is not None and positions.get(job.key) != found.queue:
                 positions[job.key] = found.queue
                 self.log(INFO, strings.LOG_QUEUED.format(source=job.source, position=found.queue))

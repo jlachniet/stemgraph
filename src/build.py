@@ -113,6 +113,7 @@ class Step:
     notes: tuple = ()                               # log lines as (kind, text), logged as it starts
     makes: tuple | list = ()                        # store keys it writes
     kind: str = ""                                  # SUBMIT, COLLECT or "" for local work
+    activity: str = strings.ACTIVITY_PROCESSING     # what it waits on, shown next to the step count
     # The key of the MVSEP job it waits for, if it does. Such a step is shown but not logged: it starts while the
     # job may still be uploading, which the runner logs.
     waits_for: str | None = None
@@ -580,7 +581,8 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 done.add(key)
                 raw = ("raw", key[1])
                 steps.append(Step(strings.STEP_LOAD.format(file=Path(path).name),
-                                  _load(path, key, file_rate != rate), makes=(raw if file_rate != rate else key,)))
+                                  _load(path, key, file_rate != rate), makes=(raw if file_rate != rate else key,),
+                                  activity=strings.ACTIVITY_READING))
                 if file_rate != rate:
                     label = strings.STEP_RESAMPLE.format(file=Path(path).name, rate=file_rate, target=rate,
                                                          method=method)
@@ -671,11 +673,11 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                         source = require(*feeds[(node.id, 0)])
                         steps.append(Step(strings.STEP_SEND.format(source=name, model=separate.model.name),
                                           _submit(source, separate, name, labels), uses=(source,),
-                                          makes=(submitted,), kind=SUBMIT))
+                                          makes=(submitted,), kind=SUBMIT, activity=strings.ACTIVITY_WRITING))
                 label, uses = strings.STEP_COLLECT.format(source=name), (submitted,)
             wanted: list = []  # (output index, output key, label) of each output to load
             step = Step(label, _collect(node.id, separate, wanted, name, quality), uses=uses, makes=[], kind=COLLECT,
-                        waits_for=None if separate.cached else separate.key)
+                        waits_for=None if separate.cached else separate.key, activity=strings.ACTIVITY_READING)
             collects[node.id] = (step, wanted)
             steps.append(step)
         step, wanted = collects[node.id]
@@ -689,7 +691,8 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     for node in outputs:
         file_name = export_name(names[node.id])
         key = require(*feeds[(node.id, 0)])
-        steps.append(Step(strings.STEP_WRITE.format(file=file_name), _write(key, file_name), uses=(key,)))
+        steps.append(Step(strings.STEP_WRITE.format(file=file_name), _write(key, file_name), uses=(key,),
+                          activity=strings.ACTIVITY_WRITING))
         files.append(file_name)
     return Plan(_prioritised(steps), files, rate)
 
@@ -990,11 +993,15 @@ def _remove(path: str) -> None:
 # --- Running ---
 
 def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: Callable[[str, str], None],
-        cancelled: Callable[[], bool], token: str | None = None, client=mvsep) -> bool:
+        cancelled: Callable[[], bool], token: str | None = None, client=mvsep,
+        activity: Callable[[str], None] = lambda text: None) -> bool:
     """Carry out the plan, writing the files into `folder`. Returns True if every file was written.
 
-    `step_started(index, label)` is called as each step starts (index from 0), and `log(kind, text)` for each log
-    line. `cancelled()` is checked between steps and during long ones; a cancelled build writes nothing.
+    `step_started(index, label)` is called as each step starts (index from 0), and also as the build starts waiting
+    for MVSEP to finish what the next step needs. `activity(text)` is called whenever what the build waits on
+    changes: an ACTIVITY_ string, which follows the awaited separation's phase while waiting for MVSEP.
+    `log(kind, text)` is called for each log line. `cancelled()` is checked between steps and during long ones; a
+    cancelled build writes nothing.
 
     Separations are sent to MVSEP with the API key `token`, and got in the background while local steps run (see
     remote.py), with `client` (the mvsep module, or a stand-in for tests). `log` is then also called from other
@@ -1015,14 +1022,23 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
     def stopped() -> bool:  # cancelled, or a separation failed
         return cancelled() or (runner is not None and runner.failure is not None)
 
-    def next_step() -> int:
+    shown = [None]  # the activity last passed on
+
+    def show(text: str) -> None:
+        if text != shown[0]:
+            shown[0] = text
+            activity(text)
+
+    def next_step(count: int) -> int:
         """The most urgent step that can run. If that's waiting for MVSEP, wait for whichever of the results
         awaited as urgently comes first, so what it unblocks (another separation, say) can start at once."""
         best = min(ready, key=lambda index: (priority[index], index))
         if steps[best].waits_for is None or runner is None:
             return best
         awaited = sorted(index for index in ready if priority[index] == priority[best])
-        key = runner.wait_any([steps[index].waits_for for index in awaited])
+        step_started(count, steps[best].label if len(awaited) == 1 else strings.STEP_WAITING_MVSEP)
+        keys = [steps[index].waits_for for index in awaited]
+        key = runner.wait_any(keys, tick=lambda: show(runner.activity(keys)))
         return next(index for index in awaited if steps[index].waits_for == key)
 
     ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner)
@@ -1032,10 +1048,11 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
                 runner.check()
             if stopped():
                 raise audio.Cancelled
-            index = next_step()
+            index = next_step(count)
             ready.remove(index)
             step = steps[index]
             step_started(count, step.label)
+            show(step.activity)
             if step.waits_for is None:
                 log(INFO, step.label)
             for kind, text in step.notes:

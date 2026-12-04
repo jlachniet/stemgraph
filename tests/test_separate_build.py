@@ -1,6 +1,7 @@
 """Building with Separate (MVSEP) nodes: planning, cache keys, step order, and the background separations, against
 a stand-in for MVSEP."""
 
+import itertools
 import os
 import threading
 import time
@@ -190,16 +191,19 @@ def plan_problems(g, models=None, cache=None, has_key=True) -> list[str]:
     return raised.value.problems
 
 
-def run(plan, folder, fake, cancelled=lambda: False, started=None):
+def run(plan, folder, fake, cancelled=lambda: False, started=None, shown=None):
+    """Run a build. `shown`, if given, collects the step labels and activities shown, in order."""
     labels, lines = [], []
 
     def step_started(index, label):
         labels.append(label)
+        if shown is not None:
+            shown.append(label)
         if started:
             started(label)
 
     ok = build.run(plan, str(folder), step_started, lambda kind, text: lines.append((kind, text)), cancelled,
-                   TOKEN, fake)
+                   TOKEN, fake, activity=shown.append if shown is not None else lambda text: None)
     return ok, labels, lines
 
 
@@ -456,6 +460,29 @@ def test_stems_at_another_rate_are_resampled_to_the_projects(tmp_path, models, c
     ok, _, lines = run(plan, tmp_path / "out", fake)
     assert ok, lines
     assert soundfile.info(tmp_path / "out" / "Vocals.wav").samplerate == 48000
+
+
+def test_what_a_build_waits_on_follows_the_separation(tmp_path, models, cache, fake, monkeypatch):
+    # Each phase lasts several of the build's checks on it, which come every 50 ms.
+    monkeypatch.setattr(mvsep, "POLL_INTERVAL", 0.2)
+    fake.upload_time = 0.4
+    fake.download_time = 0.2
+    g, _, _ = song_graph(tmp_path, models)
+    plan = make_plan(g, models, cache, True)
+    os.makedirs(tmp_path / "out")
+    shown = []
+    ok, labels, lines = run(plan, tmp_path / "out", fake, shown=shown)
+    assert ok, lines
+    # Waiting is shown as the step waited for, with the separation's phase next to the count; then the stems are
+    # read and the files written.
+    expected = [strings.STEP_COLLECT.format(source="Song"), strings.ACTIVITY_UPLOAD,
+                strings.ACTIVITY_QUEUE_POSITION.format(position=2), strings.ACTIVITY_SEPARATING,
+                strings.ACTIVITY_DOWNLOAD, strings.ACTIVITY_READING, strings.ACTIVITY_WRITING]
+    remaining = iter(shown)
+    assert all(text in remaining for text in expected), shown  # in this order
+    assert shown[0] == strings.STEP_LOAD.format(file="song.wav") and shown[1] == strings.ACTIVITY_READING
+    activities = [text for text in shown if text not in labels]
+    assert all(a != b for a, b in itertools.pairwise(activities))  # each change is passed on once
 
 
 def test_separations_run_side_by_side_with_one_upload_and_one_download_at_a_time(tmp_path, models, cache, fake):

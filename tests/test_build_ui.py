@@ -215,6 +215,9 @@ def test_progress_window_shows_steps_log_and_done(qapp, tmp_path):
     plan = build.make_plan(w.view.scene().graph)
     dialog = ProgressDialog(w, plan, str(out), "Building Untitled")
     assert dialog.count.text() == strings.STEP_COUNT.format(done=0, total=2) and dialog.close_button.isHidden()
+    dialog._activity(strings.ACTIVITY_READING)
+    assert dialog.count.text() == strings.STEP_COUNT_ACTIVITY.format(done=0, total=2,
+                                                                     activity=strings.ACTIVITY_READING)
 
     run_dialog(qapp, dialog)
     assert dialog.succeeded and dialog.step.text() == strings.DONE
