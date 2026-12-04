@@ -45,6 +45,13 @@ ALIGNMENT_GCC_PHAT = "GCC-PHAT"
 ALIGNMENT_CROSS_CORRELATION = "Correlation"  # "Cross-correlation" is too wide for the node
 ALIGNMENT_GCC_PHAT_TIP = "Handles mixing differences better"
 ALIGNMENT_CROSS_CORRELATION_TIP = "Simpler"
+DRIFT_CAPTION = "Drift correction:"  # corrects a speed difference of up to 0.1%, as between two recorders' clocks
+DRIFT_FAST = "Fast"
+DRIFT_EXHAUSTIVE = "Exhaustive"
+DRIFT_NONE = "None"
+DRIFT_FAST_TIP = "Corrects a speed difference of up to 0.1%, as between two recorders' clocks, in seconds"
+DRIFT_EXHAUSTIVE_TIP = "Searches every speed difference up to 0.1% for the best match; may take several minutes"
+DRIFT_NONE_TIP = "Aligns without changing the speed"
 PRECISION_CAPTION = "Precision:"
 PRECISION_SUBSAMPLE = "Sub-sample"
 PRECISION_WHOLE_SAMPLE = "Whole sample"
@@ -57,8 +64,6 @@ POLARITY_MATCH_TIP = "Matches the polarity of the reference"
 POLARITY_KEEP_TIP = "Keeps the polarity as is"
 ALIGN_FIRST = "Align first"  # a Subtract's checkbox
 ALIGN_FIRST_TIP = "Align the audio before subtracting"
-DRIFT = "Correct clock drift"  # an Align's or a Subtract's checkbox
-DRIFT_TIP = "Also find a speed difference of up to 0.1%, as between two recorders' clocks"
 ADD_INPUT = "Add input"  # the empty input below a Mix's connected ones
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
@@ -173,6 +178,12 @@ THIRD_PARTY_PAPERS = [
     'Deterministic global optimization from L. Breiman and A. Cutler, "{breiman_cutler}A deterministic algorithm for '
     'global optimization{end}," Mathematical Programming, vol. 58, no. 1-3, pp. 179-199, Jan. 1993, '
     "doi: 10.1007/BF01581266.",
+    'The PHAT-β weighting from K. D. Donohue, J. Hannemann and H. G. Dietz, "{donohue_hannemann_dietz}Performance of '
+    'phase transform for detecting sound sources with microphone arrays in reverberant and noisy environments{end}," '
+    "Signal Processing, vol. 87, no. 7, pp. 1677-1691, Jul. 2007, doi: 10.1016/j.sigpro.2007.01.013.",
+    'Random sample consensus from M. A. Fischler and R. C. Bolles, "{fischler_bolles}Random sample consensus: a '
+    'paradigm for model fitting with applications to image analysis and automated cartography{end}," '
+    "Communications of the ACM, vol. 24, no. 6, pp. 381-395, Jun. 1981, doi: 10.1145/358669.358692.",
     'Estimation of time delay and Doppler stretch from Qu Jin, Kon Max Wong and Zhi-Quan Luo, "{jin_wong_luo}The '
     'estimation of time delay and Doppler stretch of wideband signals{end}," IEEE Transactions on Signal Processing, '
     "vol. 43, no. 4, pp. 904-916, Apr. 1995, doi: 10.1109/78.376843.",
@@ -182,6 +193,14 @@ THIRD_PARTY_PAPERS = [
     'Center-channel extraction from J. Paulus and M. Torcoli, "{paulus_torcoli}Geometrically-Motivated Primary-Ambient '
     'Decomposition With Center-Channel Extraction{end}," 2022 30th European Signal Processing Conference '
     "(EUSIPCO), Belgrade, Serbia, 2022, pp. 299-303, doi: 10.23919/EUSIPCO55093.2022.9909879.",
+    'Multi-stage sampling rate synchronization from J. Schmalenstroeer, J. Heymann, L. Drude, C. Boeddecker and '
+    'R. Haeb-Umbach, "{schmalenstroeer}Multi-stage coherence drift based sampling rate synchronization for acoustic '
+    'beamforming{end}," 2017 IEEE 19th International Workshop on Multimedia Signal Processing (MMSP), Luton, 2017, '
+    "pp. 1-6, doi: 10.1109/MMSP.2017.8122278.",
+    'Correlation maximization-based sampling rate offset estimation from L. Wang and S. Doclo, "{wang_doclo}'
+    'Correlation Maximization-Based Sampling Rate Offset Estimation for Distributed Microphone Arrays{end}," IEEE/ACM '
+    "Transactions on Audio, Speech, and Language Processing, vol. 24, no. 3, pp. 571-582, Mar. 2016, "
+    "doi: 10.1109/TASLP.2016.2517326.",
 ]
 THIRD_PARTY = THIRD_PARTY_SOFTWARE + THIRD_PARTY_PAPERS
 ABOUT_OK = "OK"
@@ -269,7 +288,9 @@ MIX_ADDED = "{mix} + {source}"
 MIX_MORE = "{mix} + {count} more"
 
 LOG_MONO = "{file} is mono; using it on both channels."
-LOG_DRIFT_SLOW = "Correcting clock drift may take several minutes."
+LOG_DRIFT_SLOW = "Correcting clock drift exhaustively may take several minutes."
+LOG_DRIFT_UNSURE = ("Couldn't measure the clock drift of {source} against {reference}, so it was aligned without "
+                    "correcting drift.")
 LOG_PEAK = "{file} peaks at +{db:.1f} dBFS."
 LOG_ALIGN_LATER = "Moved {source} later by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_EARLIER = "Moved {source} earlier by {samples} ({ms:.3f} ms)."

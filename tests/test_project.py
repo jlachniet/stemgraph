@@ -209,13 +209,23 @@ def test_align_choices_round_trip_and_defaults_are_not_saved():
     assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
     graph.set_value(align.id, "alignment", "cross_correlation")
     graph.set_value(align.id, "polarity", "keep")
-    graph.set_value(align.id, "drift", "")  # checked: not saved
+    graph.set_value(align.id, "drift", "")  # Fast: not saved
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
     assert loaded.nodes[align.id].values == {"alignment": "cross_correlation", "polarity": "keep"}
-    assert loaded.nodes[align.id].is_on("drift")
-    graph.set_value(align.id, "drift", "off")
-    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].values["drift"] == "off" and not loaded.nodes[align.id].is_on("drift")
+    assert loaded.nodes[align.id].choice("drift") == ""
+    for mode in ("exhaustive", "off"):
+        graph.set_value(align.id, "drift", mode)
+        loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+        assert loaded.nodes[align.id].values["drift"] == loaded.nodes[align.id].choice("drift") == mode
+
+
+def test_the_old_clock_drift_checkbox_loads_as_fast_or_none():
+    # Checked (not saved) was the exhaustive search, which Fast now replaces; unchecked ("off") is None.
+    node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"alignment": "gcc_phat"}}
+    assert loads(project_text(nodes=[node]), ".")[0].nodes[1].choice("drift") == ""
+    node["values"]["drift"] = "off"
+    loaded = loads(project_text(nodes=[node]), ".")[0].nodes[1]
+    assert loaded.choice("drift") == "off" and "precision" in loaded.shown_fields()
 
 
 def test_subtract_align_first_round_trips_and_checked_is_not_saved():

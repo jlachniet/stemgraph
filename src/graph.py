@@ -20,9 +20,10 @@ class NodeType:
     growing: bool = False
 
 
-# Dropdown fields: the values each may hold, in menu order, with their labels and hover text. The first is the
-# default and is stored as "", so that a node left on it saves the same as one never touched. For a field in
-# AUTO_CHOICE that first choice is AUTO: whichever choice AUTO_CHOICE names, which may change between versions.
+# Dropdown fields: the values each may hold, in menu order, with their labels and hover text. The default is stored
+# as "", so that a node left on it saves the same as one never touched; it's listed first, unless the dropdown marks
+# it "(default)" (see DEFAULT_NOT_FIRST). For a field in AUTO_CHOICE that first choice is AUTO: whichever choice
+# AUTO_CHOICE names, which may change between versions.
 AUTO = ""
 PAULUS_TORCOLI = "paulus_torcoli"
 MID_SIDE = "mid_side"
@@ -35,6 +36,9 @@ SUBSAMPLE = ""
 WHOLE_SAMPLE = "whole_sample"
 MATCH = ""
 KEEP = "keep"
+FAST = ""
+EXHAUSTIVE = "exhaustive"
+NO_DRIFT = "off"  # what an unchecked "Correct clock drift" checkbox stored, which this replaced
 CHOICES = {
     "algorithm": (
         (AUTO, strings.ALGORITHM_AUTO, ""),
@@ -51,6 +55,11 @@ CHOICES = {
         (GCC_PHAT, strings.ALIGNMENT_GCC_PHAT, strings.ALIGNMENT_GCC_PHAT_TIP),
         (CROSS_CORRELATION, strings.ALIGNMENT_CROSS_CORRELATION, strings.ALIGNMENT_CROSS_CORRELATION_TIP),
     ),
+    "drift": (  # from least to most work
+        (NO_DRIFT, strings.DRIFT_NONE, strings.DRIFT_NONE_TIP),
+        (FAST, strings.DRIFT_FAST, strings.DRIFT_FAST_TIP),
+        (EXHAUSTIVE, strings.DRIFT_EXHAUSTIVE, strings.DRIFT_EXHAUSTIVE_TIP),
+    ),
     "precision": (
         (SUBSAMPLE, strings.PRECISION_SUBSAMPLE, strings.PRECISION_SUBSAMPLE_TIP),
         (WHOLE_SAMPLE, strings.PRECISION_WHOLE_SAMPLE, strings.PRECISION_WHOLE_SAMPLE_TIP),
@@ -61,10 +70,15 @@ CHOICES = {
     ),
 }
 AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": GCC_PHAT}
+DEFAULT_NOT_FIRST = {name for name, choices in CHOICES.items() if choices[0][0] != ""}
 
 # Dropdowns whose Auto also stands for the default settings: the fields each hides while on Auto, and resets to
 # their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
 AUTO_HIDES = {"alignment": ("drift", "precision", "polarity")}
+
+# Dropdowns that show some fields below them only while on one choice: that choice, and those fields. A change of
+# speed interpolates every sample, so with drift correction the lag is always found to a fraction of a sample.
+SHOWN_ON = {"drift": (NO_DRIFT, ("precision",))}
 
 # Project-wide settings: dropdowns like CHOICES, kept in Graph.settings rather than on a node. The default is stored
 # as "", so that a project left on it saves the same as one never touched. Unlike a node's, it needn't be listed
@@ -96,10 +110,7 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 # Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
 # stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
-TOGGLES = {"align": ("alignment", "drift", "precision"), "drift": ()}
-# The fields shown only while a checkbox is unchecked. A change of speed interpolates every sample, so with drift
-# correction the lag is always found to a fraction of a sample.
-UNCHECKED_SHOWS = {"drift": ("precision",)}
+TOGGLES = {"align": ("alignment", "drift", "precision")}
 
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
@@ -152,15 +163,18 @@ class Node:
         return self.values.get(name, "") if name in self.shown_fields() else ""
 
     def shown_fields(self) -> tuple[str, ...]:
-        """The fields the node shows: all of its type's, but those that a checkbox (see TOGGLES and UNCHECKED_SHOWS)
-        or a dropdown on Auto (see AUTO_HIDES) above them hides. A hidden field counts as its default."""
+        """The fields the node shows: all of its type's, but those that a checkbox (see TOGGLES) or a dropdown (on
+        Auto, see AUTO_HIDES, or not on the choice that shows them, see SHOWN_ON) above them hides. A hidden field
+        counts as its default."""
         hidden = set()
         for name in self.type.fields:
             value = "" if name in hidden else self.values.get(name, "")
-            if name in TOGGLES:
-                hidden.update(TOGGLES[name] if value == OFF else UNCHECKED_SHOWS.get(name, ()))
+            if name in TOGGLES and value == OFF:
+                hidden.update(TOGGLES[name])
             elif name in AUTO_HIDES and value == AUTO:
                 hidden.update(AUTO_HIDES[name])
+            elif name in SHOWN_ON and value != SHOWN_ON[name][0]:
+                hidden.update(SHOWN_ON[name][1])
         return tuple(f for f in self.type.fields if f not in hidden)
 
 

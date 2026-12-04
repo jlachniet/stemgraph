@@ -237,15 +237,16 @@ def set_drift(g: Graph, node: int, drift: str) -> None:
     g.set_value(node, "drift", drift)
 
 
-def test_clock_drift_warns_that_it_may_take_minutes_as_the_step_starts(tmp_path):
+def test_exhaustive_clock_drift_warns_that_it_may_take_minutes_as_the_step_starts(tmp_path):
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
     stem = add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100)
-    add_output(g, "Slow", add_align(g, song, stem, drift=""), y=0)
-    add_output(g, "Fast", add_align(g, stem, song), y=100)
+    add_output(g, "Slow", add_align(g, song, stem, drift="exhaustive"), y=0)
+    add_output(g, "Fast", add_align(g, stem, song, drift=""), y=100)
+    add_output(g, "None", add_align(g, song, song), y=200)
     notes = {step.label: step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")}
     assert notes == {"Aligning Song to Stem": ((build.WARNING, strings.LOG_DRIFT_SLOW),),
-                     "Aligning Stem to Song": ()}
+                     "Aligning Stem to Song": (), "Aligning Song to Song": ()}
 
     logged = []
     plan = build.Plan([build.Step("Aligning", lambda ctx: [(build.INFO, "after")],
@@ -287,10 +288,20 @@ def test_build_aligns_audio_to_the_reference(tmp_path, alignment, lag):
     node = add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, lag)))
     g.set_value(node, "alignment", alignment)
     add_output(g, "Aligned", node)
+    if alignment == "":  # Auto corrects drift (Fast), which reports the speed and lag as found, unrounded
+        g.set_setting("resampling", "exact")  # (High leaves out the top of the band, which this noise fills)
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
         "Loading stem.wav", "Loading mix.wav", "Aligning Stem to Mix", "Writing Aligned.wav"]
     x = soundfile.read(stem, dtype="float64")[0]
+    if alignment == "":
+        result, expected = read(out / "Aligned.wav"), audio.shift(x, lag)
+        n = min(len(result), len(expected))
+        residual = np.sum((result[:n] - expected[:n]) ** 2) / np.sum(expected[:n] ** 2)
+        assert abs(len(result) - len(expected)) <= 1 and residual < 1e-4  # nulls to −40 dB
+        moved = [text for _, text in lines if text.startswith("Moved the middle of Stem ")]
+        assert len(moved) == 1 and abs(float(moved[0].split()[7]) - abs(lag)) < 0.01
+        return
     assert np.array_equal(read(out / "Aligned.wav"), audio.shift(x, lag).astype(np.float32))
     moved = "later" if lag > 0 else "earlier"
     ms = abs(lag) * 1000 / 44100
@@ -338,25 +349,46 @@ def drifted_copy(path, source, speed, lag) -> str:
     return str(path)
 
 
-def test_align_corrects_clock_drift_by_default(tmp_path):
+@pytest.mark.parametrize("mode, ppm", [("exhaustive", 0.01), ("", 0.1)])
+def test_align_corrects_clock_drift_by_default(tmp_path, mode, ppm):
+    """Fast (the default) and Exhaustive find the speed and lag; with Exact resampling either is warped exactly."""
     out = tmp_path / "out"
     out.mkdir()
     stem = noise(tmp_path / "stem.wav", 3, frames=20000)
     g = Graph()
+    g.set_setting("resampling", "exact")
     mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0))
-    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, drift=""))
+    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, drift=mode))
     ok, _, lines = run(make_plan(g), out)
     assert ok
     # (warp cuts off the sinc tails past the file's end, so the copy isn't exact and the fit lands a hair away)
     sped = [text for kind, text in lines if text.startswith("Sped Stem up by ")]
     assert len(sped) == 1 and sped[0].endswith(" ppm to match the clock of Mix.")
-    assert abs(float(sped[0].split()[4]) - 250) < 0.01
+    assert abs(float(sped[0].split()[4]) - 250) < ppm
     moved = [text for kind, text in lines if text.startswith("Moved the middle of Stem later by ")]
     assert len(moved) == 1 and abs(float(moved[0].split()[7]) - 300) < 1e-3
     x = soundfile.read(stem, dtype="float64")[0]
     expected = drift.warp(x, 1 + 2.5e-4, 300.0).astype(np.float32)
     result = read(out / "Aligned.wav")
-    assert result.shape == expected.shape and np.allclose(result, expected, atol=1e-4)
+    assert result.shape == expected.shape and np.allclose(result, expected, atol=1e-3)
+
+
+def test_clock_drift_is_rendered_by_soxr_unless_resampling_is_exact(tmp_path, monkeypatch):
+    stem = noise(tmp_path / "stem.wav", 3, frames=20000)
+    mix = drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0)
+    calls = []
+    for name in ("warp", "warp_soxr"):
+        real = getattr(drift, name)
+        monkeypatch.setattr(build.drift, name, lambda *args, name=name, real=real: calls.append(name) or real(*args))
+    for resampling, used in [("", "warp_soxr"), ("low", "warp_soxr"), ("exact", "warp")]:
+        calls.clear()
+        out = tmp_path / f"out-{resampling}"
+        out.mkdir()
+        g = Graph()
+        g.set_setting("resampling", resampling)
+        add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", mix), drift=""))
+        ok, _, lines = run(make_plan(g), out)
+        assert ok and calls == [used] and any(text.startswith("Sped Stem up by ") for _, text in lines)
 
 
 def test_correcting_clock_drift_ignores_whole_sample_precision(tmp_path):
@@ -376,11 +408,13 @@ def test_correcting_clock_drift_ignores_whole_sample_precision(tmp_path):
 def test_subtract_corrects_clock_drift_by_default(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
+    # (High resampling leaves out the top of the band, which white noise fills, so this nulls with Exact)
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1, frames=20000), dtype="float64")[0]
     instrumental = noise(tmp_path / "instrumental.wav", 2, frames=20000)
     master = noise(tmp_path / "master.wav", 0, data=vocals + soundfile.read(instrumental, dtype="float64")[0])
     late = drifted_copy(tmp_path / "late.wav", instrumental, 1 - 3e-4, 50.0)
     g = Graph()
+    g.set_setting("resampling", "exact")
     add_output(g, "Vocals", add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
                                          drift=""))
     ok, _, lines = run(make_plan(g), out)
@@ -682,8 +716,9 @@ def test_alignment_log_gives_milliseconds_at_the_project_rate(tmp_path):
     later = tmp_path / "later.wav"
     soundfile.write(later, np.concatenate((np.zeros((48, 2)), x)), 48000, subtype="DOUBLE")
     align = g.add_node("align", 240, 0).id
-    g.set_value(align, "precision", "whole_sample")
+    g.set_value(align, "alignment", "gcc_phat")  # (Auto would hide the settings below)
     g.set_value(align, "drift", "off")
+    g.set_value(align, "precision", "whole_sample")
     g.connect(add_input(g, "Stem", stem), 0, align, 0)
     g.connect(add_input(g, "Later", str(later), y=100), 0, align, 1)
     add_output(g, "Out", align)

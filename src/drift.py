@@ -8,6 +8,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, wait
 
 import numpy as np
+import soxr
 
 from audio import (
     NEAR,
@@ -55,6 +56,8 @@ ESTIMATE_STEP = 2.0  # frames of drift at the warp's edges between the speeds of
 ESTIMATE_ROUNDS = 2  # parabolas, each over speeds a quarter as far apart
 CACHE_FULL = 3       # full-rate slices kept while searching
 CACHE_COARSE = 8     # coarse slices kept while searching
+SOXR_RATE = 48000.0  # the nominal output rate of soxr's changes of speed: only the ratio of its rates matters
+SOXR_PAD = 64        # frames of silence past the file that soxr reads, so that its output covers the file's end
 
 RHO = MAX_DRIFT
 
@@ -96,6 +99,43 @@ def align(x: np.ndarray, reference: np.ndarray, phat: bool,
     """
     speed, lag, sign, found = _speed_and_offset(x, reference, phat, cancelled)
     return _warp(x, speed, lag, cancelled, found), speed, lag, sign
+
+
+def warp_soxr(x: np.ndarray, speed: float, lag: float, quality: str,
+              cancelled: Callable[[], bool] | None = None) -> np.ndarray:
+    """warp(x, speed, lag), with the change of speed done by soxr at `quality` (see audio.SOXR_QUALITIES): the same
+    frames land in the same places, and the output is as long, but it takes a fraction of the time and isn't exact
+    (see audio.resample_soxr for how far it differs).
+
+    soxr plays x at `speed` from frame 0, z[j] = x(speed·j), and warp's output is y[n] = x(p + speed·(n − lag − p))
+    = z(n − lag − p + p/speed), which `shift` gives exactly. Raises Cancelled if `cancelled` returns True while it
+    runs.
+    """
+    if speed == 1:
+        return shift(x, lag, cancelled)
+    pivot, _, _ = drift_geometry(len(x))
+    z = speed_soxr(x, speed, quality, cancelled)
+    last = pivot + (len(x) - 1 - pivot) / speed  # where x's last frame lands, before the lag
+    length = max(0, math.ceil(last + lag + 1))
+    y = shift(z, lag + (pivot - pivot / speed), cancelled)
+    if len(y) >= length:
+        return y[:length]
+    return np.concatenate((y, np.zeros((length - len(y), x.shape[1]))))
+
+
+def speed_soxr(x: np.ndarray, speed: float, quality: str, cancelled: Callable[[], bool] | None = None) -> np.ndarray:
+    """x played at `speed` by soxr from its frame 0: z[j] = x(speed·j), for every j up to where x's last frame lands
+    and a few frames past it, with silence outside the file. Raises Cancelled if `cancelled` returns True before or
+    after the conversion."""
+    if cancelled and cancelled():
+        raise Cancelled
+    frames, channels = x.shape
+    padded = np.zeros((frames + SOXR_PAD, channels))
+    padded[:frames] = x
+    z = soxr.resample(padded, SOXR_RATE * speed, SOXR_RATE, quality)
+    if cancelled and cancelled():
+        raise Cancelled
+    return np.ascontiguousarray(z[:math.ceil((frames - 1) / speed) + SOXR_PAD // 2], dtype=np.float64)
 
 
 def _warp(x: np.ndarray, speed: float, lag: float, cancelled, found: tuple | None) -> np.ndarray:

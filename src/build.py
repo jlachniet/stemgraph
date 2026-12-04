@@ -15,12 +15,15 @@ from pathlib import Path
 
 import audio
 import drift
+import fast_drift
 import strings
 from graph import (
     CROSS_CORRELATION,
+    EXHAUSTIVE,
     KEEP,
     LEFT,
     MID_SIDE,
+    NO_DRIFT,
     RATES,
     RIGHT,
     SETTINGS,
@@ -303,13 +306,13 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
                   match: bool) -> None:
         phat = node.choice("alignment") != CROSS_CORRELATION
-        correct_drift = node.is_on("drift")
-        subsample = correct_drift or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
-        # The drift search is exhaustive: it finds the best speed there is, which can take minutes on a long song.
-        notes = ((WARNING, strings.LOG_DRIFT_SLOW),) if correct_drift else ()
+        mode = node.choice("drift")
+        subsample = mode != NO_DRIFT or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
+        # The exhaustive search finds the best speed there is, which can take minutes on a long song.
+        notes = ((WARNING, strings.LOG_DRIFT_SLOW),) if mode == EXHAUSTIVE else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
-                          _align(source, reference, key, name, reference_name, phat, subsample, match,
-                                 correct_drift),
+                          _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
+                                 quality),
                           uses=(source, reference), notes=notes))
 
     def require(node_id: int, output: int) -> tuple:
@@ -477,16 +480,31 @@ def _subtract(source: tuple, minus: tuple, key: tuple, name: str, minus_name: st
 
 
 def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
-           subsample: bool, match: bool, correct_drift: bool):
+           subsample: bool, match: bool, mode: str, quality: str | None):
+    """Align source to reference. `mode` is the Drift correction choice; a change of speed is done by soxr at `quality`,
+    or exactly for None (see SOXR_QUALITY)."""
     def action(ctx: Context) -> list:
         x, b = ctx.store[source], ctx.store[reference]
+        unsure = False
         try:
-            if correct_drift:
-                y, speed, lag, sign = drift.align(x, b, phat, ctx.cancelled)
-            else:
+            if mode == NO_DRIFT:
                 speed = 1.0
                 lag, sign = audio.find_offset(x, b, phat, ctx.cancelled, subsample)
+            elif mode == EXHAUSTIVE and quality is None:
+                y, speed, lag, sign = drift.align(x, b, phat, ctx.cancelled)  # reuses the search's warp of x
+            elif mode == EXHAUSTIVE:
+                speed, lag, sign = drift.find_speed_and_offset(x, b, phat, ctx.cancelled)
+            else:
+                speed, lag, sign, sure = fast_drift.find_speed_and_offset_fast(x, b, phat, ctx.cancelled)
+                unsure = sign != 0 and not sure
+            if mode == EXHAUSTIVE and quality is None:
+                pass  # drift.align made y
+            elif speed == 1:
                 y = audio.shift(x, lag, ctx.cancelled)
+            elif quality is None:
+                y = drift.warp(x, speed, lag, ctx.cancelled)
+            else:
+                y = drift.warp_soxr(x, speed, lag, quality, ctx.cancelled)
             if match and sign < 0:
                 y *= -1
         except MemoryError:
@@ -494,7 +512,7 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
         ctx.store[key] = y
         if sign == 0:
             return [(WARNING, strings.LOG_ALIGN_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
-        lines = []
+        lines = [(WARNING, strings.LOG_DRIFT_UNSURE.format(source=name, reference=reference_name))] if unsure else []
         if speed != 1:
             text = strings.LOG_ALIGN_FASTER if speed > 1 else strings.LOG_ALIGN_SLOWER
             lines.append((INFO, text.format(source=name, reference=reference_name, ppm=abs(speed - 1) * 1e6)))

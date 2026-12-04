@@ -68,9 +68,11 @@ from graph import (
     AUTO_CHOICE,
     AUTO_HIDES,
     CHOICES,
+    DEFAULT_NOT_FIRST,
     GRID,
     NODE_TYPES,
     OFF,
+    SHOWN_ON,
     TOGGLES,
     Connection,
     Graph,
@@ -450,12 +452,12 @@ FIELD_CAPTIONS = {
     "algorithm": strings.ALGORITHM_CAPTION,
     "channels": strings.CHANNELS_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,
+    "drift": strings.DRIFT_CAPTION,
     "precision": strings.PRECISION_CAPTION,
     "polarity": strings.POLARITY_CAPTION,
 }
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP),
-    "drift": (strings.DRIFT, strings.DRIFT_TIP),
 }
 CHECK_BOX_SIZE = GRID - 8
 OPEN_POPUP_Z = 10  # stacking level of a node with an open dropdown, and of that dropdown's field
@@ -692,7 +694,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self.name_field.setPlaceholderText(name)
 
     def _choice_field(self, name: str) -> QWidget:
-        field = choice_field(name, CHOICES[name], self.node.values.get(name, ""))
+        field = choice_field(name, CHOICES[name], self.node.values.get(name, ""), name in DEFAULT_NOT_FIRST)
         field.currentIndexChanged.connect(
             lambda index: self.scene().set_value(self.node.id, name, field.itemData(index))
         )
@@ -1010,7 +1012,7 @@ class EditorScene(QGraphicsScene):
 
     def set_value(self, node_id: int, name: str, value: str) -> None:
         self.graph.set_value(node_id, name, value)
-        if name in TOGGLES or name in AUTO_HIDES:  # it shows or hides other fields, and Auto resets them
+        if name in TOGGLES or name in AUTO_HIDES or name in SHOWN_ON:  # it shows or hides other fields
             self.node_items[node_id].show_values()
             self.node_items[node_id].update_layout()
             self._update_wires(node_id)
