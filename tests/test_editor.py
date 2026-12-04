@@ -2,20 +2,24 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QUrl
-from PySide6.QtGui import QDropEvent, QHelpEvent, QPalette, QValidator, QWheelEvent
+from PySide6.QtGui import QDropEvent, QFontMetrics, QHelpEvent, QPalette, QValidator, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGraphicsProxyWidget, QToolTip
 
+import editor
 import mvsep
 import strings
 from catalog import catalog
 from editor import (
+    CAPTION_GAP,
+    CHOICE_CHROME,
     FIELD_STYLE,
     FIT_MARGIN,
     INPUT_SPACING,
     MAX_LIST_ROWS,
     PLACEHOLDER_TEXT,
     PORT,
+    SEPARATE_MAX_WIDTH,
     TARGET_PORT,
     CheckField,
     ChoiceField,
@@ -1063,6 +1067,57 @@ def test_options_that_apply_only_to_some_choices(view, models):
     assert row_names(scene, node_id) == ["category", "model", "add_opt1", "add_opt2", "add_opt3"]
     scene.set_option(node_id, "add_opt3", "1")
     assert "vocals-fullness-level-1" in dict(scene.graph.nodes[node_id].outputs)
+
+
+
+def test_suboptions_are_indented_one_cell_however_deeply_nested(view):
+    add_node(view, "align")
+    add_node(view, "subtract", 0, 240)
+    align, subtract = view.scene().node_items.values()
+    assert align.suboptions == {"precision", "drift", "whiten", "polarity"}
+    assert subtract.suboptions == {"alignment", "precision", "drift", "whiten"}
+    fields = subtract.field_items
+    assert fields["whiten"].x() == fields["align"].x() + GRID  # nested twice, under Algorithm under Align first
+    assert fields["match"].x() == fields["align"].x()
+
+
+def test_every_mvsep_model_option_is_indented_under_model(view, models):
+    scene, node_id = separate_item(view)
+    scene.choose_model(node_id, "40")
+    scene.set_option(node_id, "add_opt1", "171")  # shows add_opt3, nested under add_opt1, still one cell in
+    item = scene.node_items[node_id]
+    assert item.suboptions == {"add_opt1", "add_opt2", "add_opt3"}
+
+
+
+def test_mvsep_node_is_as_wide_as_its_model_needs(view, models, monkeypatch):
+    scene, node_id = separate_item(view)
+    for model in models.models:
+        scene.choose_model(node_id, model.id)
+        item = scene.node_items[node_id]
+        assert item.width % GRID == 0
+        assert NODE_TYPES["mvsep"].width * GRID <= item.width <= SEPARATE_MAX_WIDTH * GRID
+
+    # Uncapped (the test font may be wide enough to reach the cap), every choice fits, with no cell to spare.
+    monkeypatch.setattr(editor, "SEPARATE_MAX_WIDTH", 100)
+    for model in models.models:
+        scene.choose_model(node_id, model.id)
+        item = scene.node_items[node_id]
+        spare = []
+        for name in item.separate_rows:
+            proxy = item.field_items[name]
+            widest = max(item._text_width(proxy.widget().itemText(i)) for i in range(proxy.widget().count()))
+            assert proxy.widget().width() >= widest + CHOICE_CHROME
+            spare.append(proxy.widget().width() - CHOICE_CHROME - widest)
+        assert item.width == NODE_TYPES["mvsep"].width * GRID or min(spare) < GRID
+
+
+def test_captions_are_not_cut_short(view):
+    add_node(view, "output")
+    item = next(iter(view.scene().node_items.values()))
+    room = item._box_left("name") - 8 - CAPTION_GAP
+    metrics = QFontMetrics(QApplication.font())
+    assert metrics.elidedText(strings.NAME_CAPTION, Qt.ElideRight, room) == strings.NAME_CAPTION
 
 
 def test_a_model_mvsep_no_longer_offers_is_shown_but_fixed(view, models):

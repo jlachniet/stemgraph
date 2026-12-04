@@ -3,3 +3,17 @@
 Colors come from the dark scales of [Radix Colors](https://www.radix-ui.com/colors).
 
 Icons come from [Radix Icons](https://github.com/radix-ui/icons). SVGs are copied into `assets/icons/`.
+
+## Nodes
+
+A suboption is a node option that only shows while another option is set a certain way: a checkbox that's checked,
+or a dropdown on certain choices. On an MVSEP node, every option of the chosen model is a suboption of Model, since
+the model decides which options there are; Category and Model aren't. Indent a suboption's caption and box (or its
+checkbox) by one grid cell. The indent is always one cell, however deeply the suboption is nested.
+
+A node with suboptions is one grid cell wider than it would otherwise be, so the indented ones keep the room the
+others have.
+
+An MVSEP node's width fits its model instead: wide enough, in whole grid cells, for every row's caption in full and
+the longest choice in each of its dropdowns, from 13 cells up to 18. Past 18, long choices are cut short. Its width
+changes only when the model does, not as options are chosen.

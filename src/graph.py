@@ -24,7 +24,9 @@ class NodeType:
     # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
     # `outputs` is then empty.
     dynamic_outputs: bool = False
-    width: int = 8  # in grid cells
+    # In grid cells. A node with suboptions is one wider, to make room for their indent; an MVSEP node grows to fit
+    # its model, from this (see editor.SEPARATE_MAX_WIDTH and docs/design.md).
+    width: int = 8
 
     @property
     def fixed_inputs(self) -> int:
@@ -124,6 +126,21 @@ OFF = "off"
 # Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation.
 TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": ()}
 
+
+def _shows_or_hides(name: str) -> set[str]:
+    """The fields that `name` shows or hides (see TOGGLES, AUTO_HIDES and SHOWN_ON)."""
+    fields = set(TOGGLES.get(name, ())) | set(AUTO_HIDES.get(name, ()))
+    for shown in SHOWN_ON.get(name, {}).values():
+        fields.update(shown)
+    return fields
+
+
+def is_suboption(fields: tuple[str, ...], name: str) -> bool:
+    """Whether another of a node's `fields` shows or hides this one. The editor indents a suboption by a grid cell,
+    however deeply it's nested."""
+    return any(name in _shows_or_hides(other) for other in fields)
+
+
 # Fields holding a level in dB, each with its slider's range and the number box's wider one: (low, high). The default,
 # 0 dB, is stored as "", so that a node left on it saves the same as one never touched; others as the number rounded
 # to LEVEL_DECIMALS places, without trailing zeros ("-6", "2.5").
@@ -187,7 +204,7 @@ NODE_TYPES = {
     "align": NodeType(
         strings.NODE_ALIGN, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (),
         fields=("alignment", "precision", "drift", "whiten", "polarity"), growing=True,
-        per_input_output=strings.PORT_AUDIO,
+        per_input_output=strings.PORT_AUDIO, width=9,
     ),
     "split_mid_side": NodeType(
         strings.NODE_SPLIT_CENTER_SIDE, (strings.PORT_AUDIO,), (strings.PORT_CENTER, strings.PORT_SIDE),
@@ -198,7 +215,7 @@ NODE_TYPES = {
     "subtract": NodeType(
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO,),
         fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
-        per_input_output=strings.PORT_SUBTRACTED,
+        per_input_output=strings.PORT_SUBTRACTED, width=9,
     ),
     "match": NodeType(strings.NODE_MATCH, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,)),
     "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",)),
@@ -206,7 +223,7 @@ NODE_TYPES = {
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
     "mvsep": NodeType(
         strings.NODE_MVSEP, (strings.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
-        dynamic_outputs=True, width=12,
+        dynamic_outputs=True, width=13,
     ),
 }
 

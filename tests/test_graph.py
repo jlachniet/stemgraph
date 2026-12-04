@@ -3,12 +3,14 @@ import pytest
 from graph import (
     EXACT,
     GRID,
+    NODE_TYPES,
     RATES,
     SETTINGS,
     SOXR_QUALITY,
     Connection,
     Graph,
     in_order,
+    is_suboption,
     level_value,
     load_fragment,
     pan_value,
@@ -597,3 +599,13 @@ def test_fragments_with_invalid_outputs_are_refused(outputs):
     data = {"format": "stemgraph-nodes", "nodes": [{"id": 1, "type": "mvsep", "x": 0, "y": 0, "values": {},
                                                      "outputs": outputs}], "connections": []}
     assert load_fragment(data) is None
+
+
+def test_suboptions_are_the_fields_another_shows_or_hides():
+    def suboptions(key):
+        fields = NODE_TYPES[key].fields
+        return [name for name in fields if is_suboption(fields, name)]
+
+    assert suboptions("align") == ["precision", "drift", "whiten", "polarity"]
+    assert suboptions("subtract") == ["alignment", "precision", "drift", "whiten"]  # not Match level
+    assert suboptions("gain") == []

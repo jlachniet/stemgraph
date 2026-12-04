@@ -1,6 +1,7 @@
 """Qt view of the node graph: canvas, nodes, ports and wires."""
 
 import json
+import math
 import os
 import re
 import uuid
@@ -29,7 +30,7 @@ from PySide6.QtGui import (
     QColor,
     QCursor,
     QDesktopServices,
-    QFontMetrics,
+    QFontMetricsF,
     QIcon,
     QImage,
     QKeySequence,
@@ -97,6 +98,7 @@ from graph import (
     Connection,
     Graph,
     Node,
+    is_suboption,
     level_value,
     load_fragment,
     pan_value,
@@ -537,7 +539,13 @@ TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "whiten": (strings.WHITEN, strings.WHITEN_TIP),
     "match": (strings.MATCH_LEVEL, strings.MATCH_LEVEL_TIP),
 }
-CAPTION_MAX = 0.45  # of a node's width: longer captions (an MVSEP option's) are cut short
+CAPTION_MAX = 0.45  # of a node's width past the indent: longer captions (an MVSEP option's) are cut short
+SUBOPTION_INDENT = GRID  # how far a suboption (one another field shows or hides) sits right of the others
+# An MVSEP node is as wide as its model's rows need, in whole grid cells, from its type's width up to this; past it,
+# long choices and captions are cut short.
+SEPARATE_MAX_WIDTH = 18
+# A dropdown's width besides its text: its border, its padding (FIELD_STYLE) and the chevron (ChoiceField.paintEvent).
+CHOICE_CHROME = 2 + 8 + (GRID - 4)
 CHECK_BOX_SIZE = GRID - 8
 OPEN_POPUP_Z = 10  # stacking level of a node with an open dropdown, and of that dropdown's field
 
@@ -870,11 +878,16 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self.field_items: dict[str, QGraphicsProxyWidget] = {}  # every field, shown or not
         self.captions: dict[str, str] = dict(FIELD_CAPTIONS)  # a Separate node's come from its model
         self.separate_rows: list[str] = []  # a Separate node's fields, top to bottom
+        self._separate_widgets: list[tuple[str, QWidget]] = []  # them, as made, before the node's width is known
+        self._help_url: str | None = None  # the model row's help button's page, if it has one ("": greyed out)
+        self.suboptions: set[str] = set()  # the fields indented under the one that shows or hides them
         if node.type_key == "mvsep":
             self._add_separate_fields()
             self.setToolTip(strings.PAID_TIP)
         else:
             for name in node.type.fields:
+                if is_suboption(node.type.fields, name):
+                    self.suboptions.add(name)
                 self._add_field(name)
         self._place_fields()
         self.inputs: list[PortItem] = []
@@ -964,7 +977,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
     def _add_widget(self, name: str, widget: QWidget) -> None:
         # Captioned fields sit to the right of their caption ("Name:"). A checkbox starts where captions do.
         caption = self.captions.get(name)
-        left = self._box_left(caption) if caption else 8 if name in TOGGLES else 6
+        indent = self._indent(name)
+        left = self._box_left(name) if caption else indent + 8 if name in TOGGLES else indent + 6
         widget.setStyleSheet(FIELD_STYLE)
         # Embedded widgets are drawn over their window background colour; without this, the square behind the
         # rounded corners shows as dark specks against the node body.
@@ -975,14 +989,51 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         proxy.setPos(left, 0)  # _place_fields puts it in its row
         self.field_items[name] = proxy
 
-    def _box_left(self, caption: str) -> int:
-        width = QFontMetrics(QApplication.font()).horizontalAdvance(caption)
-        return 8 + min(width, round(self.width * CAPTION_MAX)) + CAPTION_GAP
+    def _indent(self, name: str) -> int:
+        return SUBOPTION_INDENT if name in self.suboptions else 0
+
+    def _box_left(self, name: str) -> int:
+        """Where a captioned field's box starts: after its caption, which starts 8px in, past any indent."""
+        indent = self._indent(name)
+        width = self._text_width(self.captions[name])
+        return indent + 8 + min(width, round((self.width - indent) * CAPTION_MAX)) + CAPTION_GAP
+
+    @staticmethod
+    def _text_width(text: str) -> int:
+        # Rounded up: a caption given its width rounded down is a fraction of a pixel short, and gets cut short.
+        return math.ceil(QFontMetricsF(QApplication.font()).horizontalAdvance(text))
 
     # An MVSEP node's fields come from MVSEP's list of models (see catalog.py): its category and model, then the
-    # options that apply to that model. The node is rebuilt whenever they change (EditorScene.rebuild_item).
+    # options that apply to that model. The node is rebuilt whenever they change (EditorScene.rebuild_item). It's as
+    # wide as they need (see _separate_width), so they're all made before any is placed.
 
     def _add_separate_fields(self) -> None:
+        self._make_separate_fields()
+        self.width = self._separate_width()
+        for name, widget in self._separate_widgets:
+            if name == "note":
+                self._place_note(widget)
+            else:
+                self._add_widget(name, widget)
+            self.separate_rows.append(name)
+        if self._help_url is not None:
+            self._add_help_button(self._help_url)
+
+    def _separate_width(self) -> int:
+        """Wide enough for each row's caption in full and its dropdown's longest choice, in whole grid cells, from
+        the type's width up to SEPARATE_MAX_WIDTH. It only changes with the model, not as options are chosen."""
+        need = 0
+        for name, widget in self._separate_widgets:
+            if isinstance(widget, ChoiceField):
+                box = max(self._text_width(widget.itemText(i)) for i in range(widget.count())) + CHOICE_CHROME
+                if name == "model" and self._help_url is not None:
+                    box += GRID - 4 + HELP_GAP
+                need = max(need, self._indent(name) + 8 + self._text_width(self.captions[name]) + CAPTION_GAP + box + 6)
+            else:
+                need = max(need, 8 + self._text_width(widget.text()) + 6)
+        return min(max(math.ceil(need / GRID), self.node.type.width), SEPARATE_MAX_WIDTH) * GRID
+
+    def _make_separate_fields(self) -> None:
         models = catalog()
         model_id = self.node.values.get("model", "")
         model = models.model(model_id)
@@ -1020,12 +1071,13 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         chooser.currentIndexChanged.connect(
             lambda index: self._later(lambda scene: scene.choose_model(node_id, chooser.itemData(index))))
         self._add_separate_row("model", chooser)
-        self._add_help_button(model.help_url if model else "")
+        self._help_url = model.help_url if model else ""
         if model is None:
             return
         current = mvsep.values(model, self.node.values)
         for option_field in mvsep.visible_fields(model, self.node.values):
             self.captions[option_field.name] = strings.OPTION_CAPTION.format(label=option_field.label)
+            self.suboptions.add(option_field.name)  # it's the chosen model's, so under Model
             field = ChoiceField()
             for key, label in option_field.options:
                 field.addItem(label, key)
@@ -1042,8 +1094,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         if isinstance(widget, ChoiceField):
             widget.view().setMinimumWidth(max(widget.view().minimumWidth(),
                                               widget.view().sizeHintForColumn(0) + GRID // 2))
-        self._add_widget(name, widget)
-        self.separate_rows.append(name)
+        self._separate_widgets.append((name, widget))
 
     def _add_fixed_model(self, removed: bool) -> None:
         """The node's model, as saved, when it can't be looked up: shown, but not changeable."""
@@ -1054,7 +1105,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         field.setEnabled(False)
         field.setToolTip(strings.MODEL_REMOVED_TIP if removed else name)
         self._add_separate_row("model", field)
-        self._add_help_button("")
+        self._help_url = ""
 
     def _add_help_button(self, url: str) -> None:
         """A button at the end of the model row that opens MVSEP's page about the model in the browser, greyed out
@@ -1081,12 +1132,14 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         label = QLabel(text)
         label.setStyleSheet(f"color: {PLACEHOLDER_TEXT.name()}; background: transparent;")
         label.setAttribute(Qt.WA_TranslucentBackground)
+        self._separate_widgets.append(("note", label))
+
+    def _place_note(self, label: QLabel) -> None:
         label.setFixedSize(self.width - 14, GRID - 4)
         proxy = QGraphicsProxyWidget(self)
         proxy.setWidget(label)
         proxy.setPos(8, 0)
         self.field_items["note"] = proxy
-        self.separate_rows.append("note")
 
     def _later(self, action) -> None:
         """Run `action(scene)` once the field that asked has finished emitting: it may rebuild this node."""
@@ -1187,7 +1240,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         metrics = painter.fontMetrics()
         for row, name in enumerate(self._shown(), start=1):
             if name in self.captions:
-                caption = QRectF(8, GRID * row, self._box_left(self.captions[name]) - 8 - CAPTION_GAP, GRID)
+                left = self._indent(name) + 8
+                caption = QRectF(left, GRID * row, self._box_left(name) - left - CAPTION_GAP, GRID)
                 text = metrics.elidedText(self.captions[name], Qt.ElideRight, int(caption.width()))
                 painter.drawText(caption, Qt.AlignLeft | Qt.AlignVCenter, text)
         half = self.width / 2 - 10
