@@ -103,6 +103,7 @@ class Model:
     fields: list[OptionField]
     outputs: dict[str, str]                     # output key -> label, before variants and overrides
     variants: list[tuple[dict[str, str], dict[str, str]]] = field(default_factory=list)  # (match, outputs)
+    help_url: str = ""                          # MVSEP's page about the model, if it has one (see _help_url)
 
     def field(self, name: str) -> OptionField | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -166,7 +167,21 @@ def _parse_model(entry: dict) -> Model | None:
             variants.append((_str_map(variant["match"]), _str_map(variant["outputs"])))
     fields.sort(key=lambda f: f.name)
     return Model(str(entry["render_id"]), str(entry["name"]), str(group), str(entry.get("description") or ""),
-                 int(entry["price_coefficient"]), fields, _str_map(outputs), variants)
+                 int(entry["price_coefficient"]), fields, _str_map(outputs), variants, _help_url(entry))
+
+
+def _help_url(entry: dict) -> str:
+    """MVSEP's page about a model, as the "?" beside its model list on mvsep.com opens it: named after the id of the
+    model's English description, and only for a description with a long text. "" if there's none, or if the
+    description can't be understood: a model is still usable without its page."""
+    descriptions = entry.get("algorithm_descriptions")
+    for description in descriptions if isinstance(descriptions, list) else []:
+        if isinstance(description, dict) and description.get("lang") == "en" and description.get("long_description"):
+            try:
+                return f"{API}/algorithms/{int(description['id'])}?lang=en"
+            except (KeyError, TypeError, ValueError):
+                return ""
+    return ""
 
 
 def _site_order(entry) -> tuple:

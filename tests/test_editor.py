@@ -1022,6 +1022,37 @@ def test_a_model_mvsep_no_longer_offers_is_shown_but_fixed(view, models):
     assert len(item.outputs) == 1  # its wires stay
 
 
+def test_the_info_button_opens_the_models_page_in_the_browser(view, models, monkeypatch):
+    import editor
+    opened = []
+    monkeypatch.setattr(editor.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    scene, node_id = separate_item(view)
+    item = scene.node_items[node_id]
+    assert not item.help_button.isEnabled()  # no model chosen yet
+    scene.choose_model(node_id, "40")
+    item = scene.node_items[node_id]
+    button, chooser = item.help_button, item.field_items["model"].widget()
+    assert button.isEnabled() and button.toolTip() == strings.MODEL_HELP_TIP
+    category = item.field_items["category"]
+    right = item.field_items["model"].x() + chooser.width() + editor.HELP_GAP + button.width()
+    assert right == category.x() + category.widget().width()  # it ends where the fields above and below do
+    button.click()
+    assert opened == ["https://mvsep.com/algorithms/34?lang=en"]
+
+    scene.choose_model(node_id, "26")  # MVSEP has no page about it
+    button = scene.node_items[node_id].help_button
+    assert not button.isEnabled() and button.toolTip() == strings.MODEL_NO_HELP_TIP
+
+
+def test_a_model_no_longer_offered_has_no_info_page(view, models):
+    graph = Graph()
+    node = graph.add_node("mvsep", 0, 0)
+    graph.set_value(node.id, "model", "999")
+    graph.set_value(node.id, "model_name", "Old Model")
+    view.set_graph(graph, ViewState())
+    assert not view.scene().node_items[node.id].help_button.isEnabled()
+
+
 def test_a_known_model_shows_while_the_list_is_loading(view):
     graph = Graph()
     node = graph.add_node("mvsep", 0, 0)

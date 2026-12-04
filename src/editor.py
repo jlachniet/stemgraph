@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
     QTimer,
+    QUrl,
     QVariantAnimation,
     Signal,
 )
@@ -27,6 +28,7 @@ from PySide6.QtGui import (
     QAction,
     QColor,
     QCursor,
+    QDesktopServices,
     QFontMetrics,
     QIcon,
     QImage,
@@ -111,6 +113,7 @@ TARGET_PORT_SCALE = 1.25  # while a wire is dragged, the ports it can connect to
 TARGET_PORT_MS = 100  # how long they take to grow (and change colour) or go back
 DIMMED_OPACITY = 0.35  # and the nodes it can't connect to fade to this
 CAPTION_GAP = 8  # space between a caption and its text box
+HELP_GAP = 4  # between an MVSEP node's model list and the button beside it that opens the model's page
 ZOOM_LEVELS = (0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_NOTCH = 120  # angleDelta of one mouse-wheel notch
 ICON_DIR = Path(__file__).parent.parent / "assets" / "icons"  # Radix Icons, MIT (see docs/design.md)
@@ -1002,6 +1005,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         chooser.currentIndexChanged.connect(
             lambda index: self._later(lambda scene: scene.choose_model(node_id, chooser.itemData(index))))
         self._add_separate_row("model", chooser)
+        self._add_help_button(model.help_url if model else "")
         if model is None:
             return
         current = mvsep.values(model, self.node.values)
@@ -1035,6 +1039,28 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         field.setEnabled(False)
         field.setToolTip(strings.MODEL_REMOVED_TIP if removed else name)
         self._add_separate_row("model", field)
+        self._add_help_button("")
+
+    def _add_help_button(self, url: str) -> None:
+        """A button at the end of the model row that opens MVSEP's page about the model in the browser, greyed out
+        when there's none (or the model isn't known). It's a child of the row, so it shows and moves with it."""
+        row = self.field_items["model"]
+        size = GRID - 4
+        row.widget().setFixedWidth(row.widget().width() - size - HELP_GAP)
+        button = QPushButton()
+        # The icon fills the button, centered on it by load_icon (FIELD_STYLE puts a button's content at its left).
+        button.setStyleSheet(FIELD_STYLE + "QPushButton { padding: 0; text-align: center; }")
+        button.setAttribute(Qt.WA_TranslucentBackground)
+        button.setIcon(load_icon("info-circled", size))
+        button.setIconSize(QSize(size, size))
+        button.setFixedSize(size, size)
+        button.setEnabled(bool(url))
+        button.setToolTip(strings.MODEL_HELP_TIP if url else strings.MODEL_NO_HELP_TIP)
+        button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
+        proxy = QGraphicsProxyWidget(row)
+        proxy.setWidget(button)
+        proxy.setPos(row.widget().width() + HELP_GAP, 0)
+        self.help_button = button
 
     def _add_note(self, text: str) -> None:
         label = QLabel(text)

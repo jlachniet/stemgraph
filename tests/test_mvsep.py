@@ -36,6 +36,28 @@ def test_groups_come_in_mvsep_coms_order(models):
     assert groups == ["Ensembles", "Multistem", "Vocals / Instrumental", "Upscale and Restoration"]
 
 
+def test_a_models_help_page_is_named_after_its_english_description(models):
+    assert models["40"].help_url == "https://mvsep.com/algorithms/34?lang=en"
+    assert models["26"].help_url == ""  # no description
+
+
+@pytest.mark.parametrize("descriptions, url", [
+    ([{"id": 9, "lang": "ru", "long_description": "<p>…</p>"}], ""),  # Russian only
+    ([{"id": 10, "lang": "en", "long_description": ""}], ""),  # no long text
+    # as for Ensemble All-In, whose second "English" text is Russian
+    ([{"id": 47, "lang": "en", "long_description": "<p>…</p>"},
+      {"id": 129, "lang": "en", "long_description": "<p>…</p>"}],
+     "https://mvsep.com/algorithms/47?lang=en"),
+    ([{"id": "x", "lang": "en", "long_description": "<p>…</p>"}], ""),
+    ("not a list", ""),
+])
+def test_a_help_page_needs_an_english_long_description(descriptions, url):
+    entry = json.loads((FIXTURES / "mvsep_algorithms.json").read_text(encoding="utf-8"))[0]
+    entry["algorithm_descriptions"] = descriptions
+    (model,) = mvsep.parse_catalog([entry])  # still usable, page or not
+    assert model.help_url == url
+
+
 def test_a_model_that_cant_be_understood_is_left_out():
     entry = json.loads((FIXTURES / "mvsep_algorithms.json").read_text(encoding="utf-8"))[0]
     entry = {**entry, "algorithm_fields": [{**entry["algorithm_fields"][0],
