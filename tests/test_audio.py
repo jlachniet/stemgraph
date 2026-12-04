@@ -215,6 +215,25 @@ def test_gain_scales_by_decibels():
     assert np.array_equal(x, original)  # the input is left alone
 
 
+def test_pan_turns_down_the_other_channel():
+    x = np.random.default_rng(12).uniform(-1, 1, (1000, 2))
+    original = x.copy()
+    assert np.array_equal(audio.pan(x, 0), x)
+    left = audio.pan(x, -1)
+    assert np.array_equal(left[:, 0], x[:, 0]) and not left[:, 1].any()
+    right = audio.pan(x, 0.5)
+    assert np.allclose(right[:, 0], x[:, 0] * np.tan(np.pi / 8)) and np.array_equal(right[:, 1], x[:, 1])
+    assert np.array_equal(x, original)  # the input is left alone
+
+
+@pytest.mark.parametrize("position", [-0.8, -0.3, 0.25, 0.9])
+def test_pan_places_a_mono_sound_as_the_constant_power_law_does(position):
+    gains = audio.pan(np.ones((1, 2)), position)[0]
+    angle = (position + 1) * np.pi / 4  # the constant-power law's left and right gains are cos and sin of this
+    assert gains.max() == 1
+    assert np.isclose(gains[1] / gains[0], np.tan(angle))
+
+
 def test_mix_adds_and_subtracts():
     rng = np.random.default_rng(10)
     a, b, c = (rng.uniform(-1, 1, (1000, 2)) for _ in range(3))

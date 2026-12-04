@@ -701,6 +701,49 @@ def test_build_writes_the_audio_at_the_gain(tmp_path):
     assert np.array_equal(read(out / "Same.wav"), read(path))
 
 
+def add_pan(g: Graph, source: int | None, value: str = "") -> int:
+    node = g.add_node("pan", 250, 0)
+    if source is not None:
+        g.connect(source, 0, node.id, 0)
+    g.set_value(node.id, "pan", value)
+    return node.id
+
+
+def test_pan_outputs_are_named_after_their_source_and_position(tmp_path):
+    g = Graph()
+    song = add_input(g, "Song")
+    add_output(g, "", add_pan(g, song, "-30"), y=0)
+    add_output(g, "", add_pan(g, song, "100"), y=100)
+    add_output(g, "", add_pan(g, song), y=200)
+    assert list(build.output_names(g).values()) == [
+        "Song panned 30% left", "Song panned 100% right", "Song panned center"]
+
+
+def test_unconnected_pan_is_a_problem(tmp_path):
+    g = Graph()
+    add_output(g, "Out", add_pan(g, None, "-30"))
+    assert "Pan" in " ".join(problems(g))
+
+
+def test_build_writes_the_panned_audio(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    path = tone(tmp_path / "song.wav")
+    g = Graph()
+    song = add_input(g, "Song", path)
+    add_output(g, "Left", add_pan(g, song, "-50"), y=0)
+    add_output(g, "Center", add_pan(g, song), y=100)
+    plan = make_plan(g)
+    labels = [s.label for s in plan.steps]
+    assert "Panning Song 50% left" in labels
+    assert len([label for label in labels if label.startswith("Panning")]) == 1  # center needs no step
+    assert run(plan, out)[0]
+    source = read(path).astype(np.float64)
+    assert np.array_equal(read(out / "Left.wav")[:, 0], read(path)[:, 0])
+    assert np.allclose(read(out / "Left.wav")[:, 1], source[:, 1] * np.tan(np.pi / 8), atol=1e-7)
+    assert np.array_equal(read(out / "Center.wav"), read(path))
+
+
 def test_build_writes_the_mix_padding_shorter_tracks(tmp_path):
     out = tmp_path / "out"
     out.mkdir()

@@ -30,6 +30,7 @@ from graph import (
     LEFT,
     MID_SIDE,
     NO_DRIFT,
+    PAN_RANGE,
     RATES,
     RIGHT,
     SEPARATE_OPTIONS,
@@ -190,6 +191,8 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
         return strings.SOURCE_INVERTED.format(source=sources[0])
     if node.type_key == "gain":
         return strings.SOURCE_GAIN.format(source=sources[0], gain=signed_db(node.level("gain")))
+    if node.type_key == "pan":
+        return strings.SOURCE_PAN.format(source=sources[0], pan=pan_words(node.pan("pan")))
     if node.type_key == "align":
         return strings.SOURCE_ALIGNED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "mix":
@@ -205,6 +208,13 @@ def signed_db(db: float) -> str:
     """A level change as shown in names and steps: "+3", "−6", "0"."""
     text = level_value(db) or "0"
     return ("+" + text if db > 0 else text).replace("-", "−")
+
+
+def pan_words(percent: int) -> str:
+    """A pan position as shown in names and steps: "30% left", "center"."""
+    if percent == 0:
+        return strings.PAN_CENTER
+    return (strings.PAN_LEFT if percent < 0 else strings.PAN_RIGHT).format(percent=abs(percent))
 
 
 def _mix_name(node: Node, sources: list[str]) -> str:
@@ -630,6 +640,18 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 steps.append(Step(strings.STEP_GAIN.format(source=name, gain=signed_db(db)),
                                   _gain(source, key, name, db), uses=(source,), makes=(key,)))
             return key
+        if node.type_key == "pan":
+            source = require(*feeds[(node_id, 0)])
+            percent = node.pan("pan")
+            if not percent:  # nothing to change
+                return source
+            key = ("node", node_id, 0)
+            if key not in done:
+                done.add(key)
+                name = describe(*feeds[(node_id, 0)])
+                steps.append(Step(strings.STEP_PAN.format(source=name, pan=pan_words(percent)),
+                                  _pan(source, key, name, percent / PAN_RANGE), uses=(source,), makes=(key,)))
+            return key
         if node.type_key == "align":
             key = ("node", node_id, 0)
             if key not in done:
@@ -836,6 +858,16 @@ def _gain(source: tuple, key: tuple, name: str, db: float):
             ctx.store[key] = audio.gain(ctx.store[source], db)
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_GAIN.format(source=name)) from None
+        return []
+    return action
+
+
+def _pan(source: tuple, key: tuple, name: str, position: float):
+    def action(ctx: Context) -> list:
+        try:
+            ctx.store[key] = audio.pan(ctx.store[source], position)
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_PAN.format(source=name)) from None
         return []
     return action
 

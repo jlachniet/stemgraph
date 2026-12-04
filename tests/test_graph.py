@@ -1,6 +1,6 @@
 import pytest
 
-from graph import EXACT, GRID, RATES, SETTINGS, SOXR_QUALITY, Connection, Graph, level_value, load_fragment
+from graph import EXACT, GRID, RATES, SETTINGS, SOXR_QUALITY, Connection, Graph, level_value, load_fragment, pan_value
 
 
 def make(*type_keys):
@@ -137,6 +137,19 @@ def test_gain_is_a_level_in_db_defaulting_to_0():
 @pytest.mark.parametrize("db, value", [(0, ""), (-0.04, ""), (-6, "-6"), (2.5, "2.5"), (2.46, "2.5"), (-60, "-60")])
 def test_level_value_rounds_and_drops_trailing_zeros(db, value):
     assert level_value(db) == value
+
+
+def test_pan_is_a_whole_percent_defaulting_to_center():
+    graph = Graph()
+    pan = graph.add_node("pan", 0, 0)
+    assert pan.pan("pan") == 0
+    for value, percent in [("-30", -30), ("100", 100), ("-100", -100), ("0", 0), ("", 0)]:
+        graph.set_value(pan.id, "pan", value)
+        assert pan.pan("pan") == percent
+    for value in ["101", "-101", "2.5", "left", "L30", "+3", " 3", "1e2"]:
+        with pytest.raises(ValueError):
+            graph.set_value(pan.id, "pan", value)
+    assert [pan_value(p) for p in (0, -30, 100)] == ["", "-30", "100"]
 
 
 def test_auto_resolves_to_its_current_choice():

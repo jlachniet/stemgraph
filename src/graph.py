@@ -14,7 +14,7 @@ class NodeType:
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown), a key of
-    # TOGGLES (a checkbox) or a key of LEVELS (a slider with a number box).
+    # TOGGLES (a checkbox), or a key of LEVELS or PANS (a slider with a number box).
     fields: tuple[str, ...] = ()
     # Growing inputs, all named inputs[0]: one per connection, then an empty one below them for adding more.
     growing: bool = False
@@ -142,6 +142,30 @@ def parse_level(name: str, value: str) -> float:
     return db
 
 
+# Fields holding a pan position, in percent from hard left (-PAN_RANGE) to hard right (PAN_RANGE). Center, the
+# default, is stored as "", so that a node left on it saves the same as one never touched; others as a whole number
+# ("-30", "100").
+PANS = {"pan"}
+PAN_RANGE = 100
+
+
+def pan_value(percent: int) -> str:
+    """A pan position as stored: "" for center."""
+    return "" if percent == 0 else str(percent)
+
+
+def parse_pan(value: str) -> int:
+    """A stored pan position in percent. Raises ValueError if `value` isn't a whole number in range."""
+    if value == "":
+        return 0
+    if not re.fullmatch(r"-?\d{1,3}", value):
+        raise ValueError(f"{value!r} is not a pan position")
+    percent = int(value)
+    if abs(percent) > PAN_RANGE:
+        raise ValueError(f"{value!r} is outside the pan range")
+    return percent
+
+
 # A Separate node's fields, set from MVSEP's list of models rather than checked against fixed choices: the model
 # (MVSEP's render_id), its name (kept so the node still reads sensibly when the model can't be looked up), and the
 # model's options, by MVSEP's names for them.
@@ -166,7 +190,8 @@ NODE_TYPES = {
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO, strings.PORT_SUBTRACTED),
         fields=("align", "alignment", "drift", "precision"),
     ),
-    "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",), width=10),
+    "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",)),
+    "pan": NodeType(strings.NODE_PAN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("pan",)),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
     "mvsep": NodeType(
         strings.NODE_MVSEP, (strings.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
@@ -207,6 +232,10 @@ class Node:
     def level(self, name: str) -> float:
         """A level field's value in dB (see LEVELS)."""
         return parse_level(name, self.values.get(name, ""))
+
+    def pan(self, name: str) -> int:
+        """A pan field's position in percent, negative to the left (see PANS)."""
+        return parse_pan(self.values.get(name, ""))
 
     def is_on(self, name: str) -> bool:
         """Whether a checkbox field is in effect checked."""
@@ -285,6 +314,8 @@ class Graph:
             raise ValueError(f"{value!r} is not a checkbox value")
         if name in LEVELS:
             parse_level(name, value)
+        if name in PANS:
+            parse_pan(value)
         if name in FREE_FIELDS and len(value) > 1000:
             raise ValueError(f"{name!r} is too long")
         node.values[name] = value

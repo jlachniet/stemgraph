@@ -37,6 +37,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QTransform,
+    QValidator,
     QWheelEvent,
 )
 from PySide6.QtSvg import QSvgRenderer
@@ -61,6 +62,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSlider,
+    QSpinBox,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
@@ -84,6 +86,8 @@ from graph import (
     LEVELS,
     NODE_TYPES,
     OFF,
+    PAN_RANGE,
+    PANS,
     SEPARATE_OPTIONS,
     SETTINGS,
     SHOWN_ON,
@@ -93,7 +97,9 @@ from graph import (
     Node,
     level_value,
     load_fragment,
+    pan_value,
     parse_level,
+    parse_pan,
     snap,
 )
 from project import ViewState
@@ -145,7 +151,7 @@ BAND_SCROLL_INTERVAL = 16  # ms between selection-box scrolling ticks
 # group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
 MENU_GROUPS = [
     ["input", "output"],
-    ["align", "gain", "invert", "mix", "mvsep", "split_mid_side", "subtract"],
+    ["align", "gain", "invert", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
 ]
 
 # Radix Colors dark scales (see docs/design.md)
@@ -207,7 +213,7 @@ QAbstractSpinBox:hover, QAbstractSpinBox:focus {{ border-color: {FIELD_BORDER_AC
 QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:focus {{ border: none; background: transparent; padding: 0; }}
 /* Number boxes have no arrow buttons. Without this, the style sheet leaves the box's text 1px wide. */
 QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 0; border: none; subcontrol-origin: border; }}
-/* A level's slider (see LevelField): a thin track and a round knob */
+/* A level's or pan's slider (see SliderField): a thin track and a round knob */
 QSlider::groove:horizontal {{ height: 4px; background: {FIELD_BORDER}; border-radius: 2px; }}
 QSlider::handle:horizontal {{
     width: 12px; margin: -4px 0; border-radius: 6px; background: {PLACEHOLDER_TEXT.name()};
@@ -516,6 +522,7 @@ FIELD_CAPTIONS = {
     "algorithm": strings.ALGORITHM_CAPTION,
     "channels": strings.CHANNELS_CAPTION,
     "gain": strings.GAIN_CAPTION,
+    "pan": strings.PAN_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,
     "drift": strings.DRIFT_CAPTION,
     "precision": strings.PRECISION_CAPTION,
@@ -674,69 +681,171 @@ class CheckField(QCheckBox):
         painter.end()
 
 
-class LevelField(QWidget):
-    """A level node field in dB (see graph.LEVELS): a slider and a number box, kept in step. The number box takes
-    any level in its wider range; the slider then rests at its end. Tab goes to the number box, as the slider takes
-    no keyboard focus."""
+class SliderField(QWidget):
+    """A node field set with a slider and a number box, kept in step. The number box may take a wider range than the
+    slider, which then rests at its end. Tab goes to the number box, as the slider takes no keyboard focus. Subclasses
+    give the box and convert between the box's number and the value as stored."""
 
-    # The level as stored (see graph.level_value), and whether that ends an undo step: dragging the slider is one
-    # step, ended when it's let go, and the number box makes one when Enter is pressed or it's left.
+    # The value as stored, and whether that ends an undo step: dragging the slider is one step, ended when it's let
+    # go, and the number box makes one when Enter is pressed or it's left.
     changed = Signal(str, bool)
-    SCALE = 10 ** LEVEL_DECIMALS  # slider positions per dB
+    SCALE = 1  # slider positions per unit of the box's number
     BOX_GAP = 6  # between the slider and the number box
 
-    def __init__(self, name: str, value: str) -> None:
+    def __init__(self, name: str, value: str, box: QAbstractSpinBox, low: float, high: float, page: float) -> None:
+        """`low` and `high` are the slider's ends and `page` how far a click beside its knob moves it, in the box's
+        units."""
         super().__init__()
         self.name = name
-        (low, high), (box_low, box_high) = LEVELS[name]
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(self.BOX_GAP)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(round(low * self.SCALE), round(high * self.SCALE))
-        self.slider.setPageStep(self.SCALE)  # a click beside the knob moves it 1 dB
+        self.slider.setPageStep(round(page * self.SCALE))
         self.slider.setFocusPolicy(Qt.NoFocus)
-        self.box = QDoubleSpinBox()
-        self.box.setRange(box_low, box_high)
-        self.box.setDecimals(LEVEL_DECIMALS)
-        self.box.setSingleStep(0.5)
-        self.box.setSuffix(strings.DB_SUFFIX)
-        self.box.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        self.box.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.box.setKeyboardTracking(False)  # a level each time Enter is pressed or the box is left, not per key
-        widest = self.box.textFromValue(box_low) + strings.DB_SUFFIX
-        self.box.setFixedWidth(self.box.fontMetrics().horizontalAdvance(widest) + 16)
+        self.box = box
+        box.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        box.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        box.setKeyboardTracking(False)  # a value each time Enter is pressed or the box is left, not per key
+        metrics = box.fontMetrics()
+        widest = max(metrics.horizontalAdvance(box.textFromValue(end) + box.suffix())
+                     for end in (box.minimum(), box.maximum()))
+        box.setFixedWidth(widest + 16)
         layout.addWidget(self.slider, 1)
-        layout.addWidget(self.box)
-        self.setFocusProxy(self.box)
+        layout.addWidget(box)
+        self.setFocusProxy(box)
         self.show_value(value)
         self.slider.valueChanged.connect(self._slid)
         self.slider.sliderReleased.connect(lambda: self.changed.emit(self.value(), True))
-        self.box.valueChanged.connect(self._typed)
+        box.valueChanged.connect(self._typed)
+
+    def stored(self, number: float) -> str:
+        """The box's number as stored."""
+        raise NotImplementedError
+
+    def parsed(self, value: str) -> float:
+        """A stored value as the box's number."""
+        raise NotImplementedError
+
+    def from_slider(self, position: int) -> float:
+        """A slider position as the box's number."""
+        return position / self.SCALE
 
     def value(self) -> str:
-        return level_value(self.box.value())
+        return self.stored(self.box.value())
 
     def show_value(self, value: str) -> None:
-        db = parse_level(self.name, value)
+        number = self.parsed(value)
         for widget in (self.slider, self.box):
             widget.blockSignals(True)
-        self.slider.setValue(round(db * self.SCALE))
-        self.box.setValue(db)
+        self.slider.setValue(round(number * self.SCALE))
+        self.box.setValue(number)
         for widget in (self.slider, self.box):
             widget.blockSignals(False)
 
     def _slid(self, position: int) -> None:
         self.box.blockSignals(True)
-        self.box.setValue(position / self.SCALE)
+        self.box.setValue(self.from_slider(position))
         self.box.blockSignals(False)
         self.changed.emit(self.value(), not self.slider.isSliderDown())
 
-    def _typed(self, db: float) -> None:
+    def _typed(self, number: float) -> None:
         self.slider.blockSignals(True)
-        self.slider.setValue(round(db * self.SCALE))
+        self.slider.setValue(round(number * self.SCALE))
         self.slider.blockSignals(False)
         self.changed.emit(self.value(), True)
+
+
+class LevelField(SliderField):
+    """A level field in dB (see graph.LEVELS)."""
+
+    SCALE = 10 ** LEVEL_DECIMALS
+
+    def __init__(self, name: str, value: str) -> None:
+        (low, high), (box_low, box_high) = LEVELS[name]
+        box = QDoubleSpinBox()
+        box.setRange(box_low, box_high)
+        box.setDecimals(LEVEL_DECIMALS)
+        box.setSingleStep(0.5)
+        box.setSuffix(strings.DB_SUFFIX)
+        super().__init__(name, value, box, low, high, page=1)
+
+    def stored(self, number: float) -> str:
+        return level_value(number)
+
+    def parsed(self, value: str) -> float:
+        return parse_level(self.name, value)
+
+
+class PanBox(QSpinBox):
+    """A pan position's number box, in percent: "30L", "C", "30R". It also takes "L30", "R30", or a number,
+    negative to the left."""
+
+    def textFromValue(self, percent: int) -> str:
+        if percent == 0:
+            return strings.PAN_CENTER_LETTER
+        letter = strings.PAN_LEFT_LETTER if percent < 0 else strings.PAN_RIGHT_LETTER
+        return f"{abs(percent)}{letter}"
+
+    def valueFromText(self, text: str) -> int:
+        percent = self._read(text)
+        return self.value() if percent is None else percent
+
+    def validate(self, text: str, pos: int):
+        percent = self._read(text)
+        if percent is not None and abs(percent) <= PAN_RANGE:
+            state = QValidator.Acceptable
+        elif percent is not None or self._partial(text):
+            state = QValidator.Intermediate
+        else:
+            state = QValidator.Invalid
+        return state, text, pos
+
+    @staticmethod
+    def _letters() -> tuple[str, str, str]:
+        return strings.PAN_LEFT_LETTER.upper(), strings.PAN_RIGHT_LETTER.upper(), strings.PAN_CENTER_LETTER.upper()
+
+    @classmethod
+    def _read(cls, text: str) -> int | None:
+        """The position typed, in percent, if it's complete (it may be out of range)."""
+        left, right, center = cls._letters()
+        text = "".join(text.split()).upper()
+        if text == center:
+            return 0
+        if match := re.fullmatch(r"[-+]?\d{1,3}", text):
+            return int(match[0])
+        for letter, sign in ((left, -1), (right, 1)):
+            if match := re.fullmatch(rf"{re.escape(letter)}(\d{{1,3}})|(\d{{1,3}}){re.escape(letter)}", text):
+                return sign * int(match[1] or match[2])
+        return None
+
+    @classmethod
+    def _partial(cls, text: str) -> bool:
+        """Whether `text` could become a position by typing more."""
+        left, right, _ = cls._letters()
+        text = "".join(text.split()).upper()
+        return text in ("", "-", "+", left, right)
+
+
+class PanField(SliderField):
+    """A pan position field (see graph.PANS), in percent."""
+
+    def __init__(self, name: str, value: str) -> None:
+        box = PanBox()
+        box.setRange(-PAN_RANGE, PAN_RANGE)
+        box.setSingleStep(5)
+        super().__init__(name, value, box, -PAN_RANGE, PAN_RANGE, page=10)
+        self.setToolTip(strings.PAN_TIP)
+
+    def from_slider(self, position: int) -> int:
+        return position
+
+    def stored(self, number: float) -> str:
+        return pan_value(int(number))
+
+    def parsed(self, value: str) -> float:
+        return parse_pan(value)
 
 
 class NodeItem(ShiftSelects, QGraphicsItem):
@@ -827,7 +936,9 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         elif name in TOGGLES:
             widget = self._check_field(name)
         elif name in LEVELS:
-            widget = self._level_field(name)
+            widget = self._slider_field(LevelField(name, self.node.values.get(name, "")))
+        elif name in PANS:
+            widget = self._slider_field(PanField(name, self.node.values.get(name, "")))
         else:
             widget = self._file_field()
         self._add_widget(name, widget)
@@ -966,9 +1077,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, "" if checked else OFF))
         return field
 
-    def _level_field(self, name: str) -> QWidget:
-        field = LevelField(name, self.node.values.get(name, ""))
-        field.changed.connect(lambda value, done: self.scene().set_value(self.node.id, name, value, commit=done))
+    def _slider_field(self, field: SliderField) -> QWidget:
+        field.changed.connect(lambda value, done: self.scene().set_value(self.node.id, field.name, value, commit=done))
         return field
 
     def _file_field(self) -> QWidget:

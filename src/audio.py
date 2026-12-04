@@ -363,6 +363,18 @@ def gain(x: np.ndarray, db: float) -> np.ndarray:
     return x * 10 ** (db / 20)
 
 
+def pan(x: np.ndarray, position: float) -> np.ndarray:
+    """A copy of stereo `x` panned to `position`, from −1 (hard left) through 0 (as it is) to 1 (hard right).
+
+    The channel on the side panned to is left as it is and the other is turned down, by tan((1 − |position|)·π/4):
+    the same ratio between the channels as the constant-power pan law, so a mono sound lands where that law would put
+    it, but nothing gets louder. Hard left or right silences the other channel."""
+    y = x.copy()
+    if position:
+        y[:, 1 if position < 0 else 0] *= math.tan((1 - abs(position)) * math.pi / 4)
+    return y
+
+
 def mix(tracks: list[np.ndarray], subtracted: list[bool]) -> np.ndarray:
     """The sum of the tracks, with the subtracted ones taken away instead. Shorter tracks are padded with silence
     at the end, so the result is as long as the longest."""

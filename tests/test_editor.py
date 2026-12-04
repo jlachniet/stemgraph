@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRect, QRectF, Qt, QUrl
-from PySide6.QtGui import QDropEvent, QHelpEvent, QPalette, QWheelEvent
+from PySide6.QtGui import QDropEvent, QHelpEvent, QPalette, QValidator, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGraphicsProxyWidget, QToolTip
 
@@ -21,6 +21,7 @@ from editor import (
     ChoiceField,
     EditorView,
     LevelField,
+    PanField,
     audio_files,
 )
 from graph import GRID, NODE_TYPES, Connection, Graph
@@ -166,7 +167,7 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "align", "gain", "invert", "mix", "mvsep", "split_mid_side",
+    assert entries == ["input", "output", None, "align", "gain", "invert", "mix", "mvsep", "pan", "split_mid_side",
                        "subtract"]
 
 
@@ -285,6 +286,48 @@ def test_a_saved_gain_shows_in_its_slider_and_box(view):
     view.set_graph(graph, ViewState())
     field = view.scene().node_items[gain.id].fields[0].widget()
     assert field.slider.value() == 25 and field.box.value() == 2.5
+
+
+def test_pan_is_a_slider_and_a_box_showing_the_side(view):
+    graph = Graph()
+    pan = graph.add_node("pan", 0, 0)
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    (proxy,) = scene.node_items[pan.id].fields
+    field = proxy.widget()
+    assert isinstance(field, PanField)
+    assert field.slider.value() == 0 and field.box.text() == "C"
+
+    # Dragging the slider is one undo step, ended when it's let go.
+    field.slider.setSliderDown(True)
+    field.slider.setValue(-10)
+    field.slider.setValue(-30)
+    assert pan.values["pan"] == "-30" and field.box.text() == "30L"
+    assert scene._committed != graph.state()
+    field.slider.setSliderDown(False)
+    field.slider.sliderReleased.emit()
+    assert scene._committed == graph.state()
+    view.scene().undo()
+    assert graph.nodes[pan.id].values.get("pan", "") == ""
+
+
+@pytest.mark.parametrize("typed, stored", [("25R", "25"), ("r 25", "25"), ("L40", "-40"), ("-40", "-40"), ("c", "")])
+def test_pan_box_takes_a_side_letter_or_a_signed_number(view, typed, stored):
+    graph = Graph()
+    pan = graph.add_node("pan", 0, 0)
+    graph.set_value(pan.id, "pan", "10")
+    view.set_graph(graph, ViewState())
+    field = view.scene().node_items[pan.id].fields[0].widget()
+    field.box.lineEdit().setText(typed)
+    field.box.interpretText()
+    assert graph.nodes[pan.id].values["pan"] == stored
+    assert field.slider.value() == int(stored or 0)
+
+
+@pytest.mark.parametrize("typed", ["120", "x", "L"])
+def test_pan_box_refuses_what_is_not_a_position(view, typed):
+    field = PanField("pan", "10")
+    assert field.box.validate(typed, 0)[0] != QValidator.Acceptable
 
 
 def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_ports_up(view):
