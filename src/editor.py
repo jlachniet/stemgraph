@@ -154,7 +154,7 @@ BAND_SCROLL_INTERVAL = 16  # ms between selection-box scrolling ticks
 # group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
 MENU_GROUPS = [
     ["input", "output"],
-    ["align", "gain", "invert", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
+    ["align", "gain", "invert", "match", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
 ]
 
 # Radix Colors dark scales (see docs/design.md)
@@ -533,6 +533,7 @@ FIELD_CAPTIONS = {
 }
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "align": (strings.ALIGN_FIRST, strings.ALIGN_FIRST_TIP),
+    "match": (strings.MATCH_LEVEL, strings.MATCH_LEVEL_TIP),
 }
 CAPTION_MAX = 0.45  # of a node's width: longer captions (an MVSEP option's) are cut short
 CHECK_BOX_SIZE = GRID - 8

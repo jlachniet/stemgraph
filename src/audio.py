@@ -363,6 +363,20 @@ def gain(x: np.ndarray, db: float) -> np.ndarray:
     return x * 10 ** (db / 20)
 
 
+def matching_gain(x: np.ndarray, reference: np.ndarray) -> tuple[float, int]:
+    """(g, sign): the gain g ≥ 0 that best matches `x` to `reference`, and the sign of their correlation.
+
+    g minimizes ‖reference − g·(±x)‖², one gain for both channels, with the shorter input padded with silence at the
+    end (as in `mix`): g = |⟨reference, x⟩|/‖x‖². The polarity of x isn't changed, so g is the gain for whichever
+    polarity of x fits better. If x is silent, or uncorrelated with the reference, the result is (0, 0)."""
+    n = min(len(x), len(reference))
+    energy = float(np.vdot(x, x))
+    dot = float(np.vdot(reference[:n], x[:n]))
+    if energy == 0 or dot == 0:
+        return 0.0, 0
+    return abs(dot) / energy, (dot > 0) - (dot < 0)
+
+
 def pan(x: np.ndarray, position: float) -> np.ndarray:
     """A copy of stereo `x` panned to `position`, from −1 (hard left) through 0 (as it is) to 1 (hard right).
 

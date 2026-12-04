@@ -210,21 +210,37 @@ def test_subtract_aligns_first_unless_unchecked_which_hides_the_algorithm():
     graph = Graph()
     subtract = graph.add_node("subtract", 0, 0)
     assert subtract.type.inputs == ("audio", "minus") and subtract.type.outputs == ("audio", "subtracted")
-    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment")
+    assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment", "match")
     assert subtract.choice("alignment") == "gcc_phat"  # the same choices as an Align
     assert subtract.choice("precision") == "" and subtract.choice("drift") == ""
     graph.set_value(subtract.id, "alignment", "gcc_phat")
-    assert subtract.shown_fields() == ("align", "alignment", "drift")
+    assert subtract.shown_fields() == ("align", "alignment", "drift", "match")
     graph.set_value(subtract.id, "drift", "off")
-    assert subtract.shown_fields() == ("align", "alignment", "drift", "precision")
+    assert subtract.shown_fields() == ("align", "alignment", "drift", "precision", "match")
     graph.set_value(subtract.id, "align", "off")
-    assert not subtract.is_on("align") and subtract.shown_fields() == ("align",)
+    assert not subtract.is_on("align") and subtract.shown_fields() == ("align", "match")
     graph.set_value(subtract.id, "align", "")
     assert subtract.is_on("align")
     with pytest.raises(ValueError):
         graph.set_value(subtract.id, "align", "yes")
     with pytest.raises(ValueError):
         graph.set_value(subtract.id, "polarity", "keep")  # always matched
+
+
+def test_subtract_matches_the_level_unless_unchecked_which_hides_nothing():
+    graph = Graph()
+    subtract = graph.add_node("subtract", 0, 0)
+    assert subtract.is_on("match")
+    graph.set_value(subtract.id, "match", "off")
+    assert not subtract.is_on("match") and subtract.shown_fields() == ("align", "alignment", "match")
+    with pytest.raises(ValueError):
+        graph.set_value(subtract.id, "match", "yes")
+
+
+def test_match_level_has_reference_and_audio_inputs_and_no_fields():
+    match = Graph().add_node("match", 0, 0)
+    assert match.type.title == "Match Level" and match.type.fields == ()
+    assert match.type.inputs == ("reference", "audio") and match.type.outputs == ("audio",)
 
 
 # --- Undo state ---

@@ -114,7 +114,7 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 # Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
 # stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
-TOGGLES = {"align": ("alignment", "drift", "precision")}
+TOGGLES = {"align": ("alignment", "drift", "precision"), "match": ()}
 
 # Fields holding a level in dB, each with its slider's range and the number box's wider one: (low, high). The default,
 # 0 dB, is stored as "", so that a node left on it saves the same as one never touched; others as the number rounded
@@ -188,8 +188,9 @@ NODE_TYPES = {
     "mix": NodeType(strings.NODE_MIX, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), growing=True),
     "subtract": NodeType(
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO, strings.PORT_SUBTRACTED),
-        fields=("align", "alignment", "drift", "precision"),
+        fields=("align", "alignment", "drift", "precision", "match"),
     ),
+    "match": NodeType(strings.NODE_MATCH, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,)),
     "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",)),
     "pan": NodeType(strings.NODE_PAN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("pan",)),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),

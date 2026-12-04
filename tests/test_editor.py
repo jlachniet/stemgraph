@@ -167,8 +167,8 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "align", "gain", "invert", "mix", "mvsep", "pan", "split_mid_side",
-                       "subtract"]
+    assert entries == ["input", "output", None, "align", "gain", "invert", "match", "mix", "mvsep", "pan",
+                       "split_mid_side", "subtract"]
 
 
 # --- Node fields ---
@@ -339,8 +339,9 @@ def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_port
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[subtract.id]
-    check, algorithm, drift = item.fields  # Precision is hidden while drift is corrected
+    check, algorithm, drift, match = item.fields  # Precision is hidden while drift is corrected
     assert isinstance(check.widget(), CheckField) and check.widget().isChecked()
+    assert isinstance(match.widget(), CheckField) and match.widget().isChecked()  # Match level, not hidden by Align
     assert isinstance(drift.widget(), ChoiceField)
     assert drift.widget().currentData(ChoiceField.SHORT_LABEL_ROLE) == "Fast"
     height, port_y = item.rect.height(), item.inputs[0].y()
@@ -348,14 +349,14 @@ def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_port
 
     click(view, check.mapToScene(check.widget().rect().center()))  # on the label, not just the box
     assert graph.nodes[subtract.id].values["align"] == "off" and not check.widget().isChecked()
-    assert item.fields == [check] and not algorithm.isVisible() and not drift.isVisible()
+    assert item.fields == [check, match] and not algorithm.isVisible() and not drift.isVisible()
     assert item.rect.height() == height - 2 * GRID and item.inputs[0].y() == port_y - 2 * GRID
     assert wire.path().pointAtPercent(1) == wire.mapFromScene(item.inputs[0].scenePos())
-    assert scene.fields_in_order()[-1] is check  # Tab skips the hidden fields
+    assert scene.fields_in_order()[-2:] == [check, match]  # Tab skips the hidden fields
 
     scene.undo()  # rebuilds the node as it was
     item = scene.node_items[subtract.id]
-    assert len(item.fields) == 3 and item.rect.height() == height and item.fields[0].widget().isChecked()
+    assert len(item.fields) == 4 and item.rect.height() == height and item.fields[0].widget().isChecked()
 
 
 def test_choosing_no_drift_correction_shows_precision_below_it(view):

@@ -386,6 +386,16 @@ def test_subtract_align_first_round_trips_and_checked_is_not_saved():
     assert loaded.nodes[subtract.id].values == {"align": "off"}
 
 
+def test_subtract_match_level_round_trips_and_checked_is_not_saved():
+    graph = Graph()
+    subtract = graph.add_node("subtract", 0, 0)
+    graph.set_value(subtract.id, "match", "")
+    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
+    graph.set_value(subtract.id, "match", "off")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[subtract.id].values == {"match": "off"} and not loaded.nodes[subtract.id].is_on("match")
+
+
 def test_auto_with_settings_of_its_own_loads_as_the_choice_it_stood_for():
     node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"polarity": "keep"}}  # from before Auto hid it
     loaded, _ = loads(project_text(nodes=[node]), ".")

@@ -198,9 +198,13 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
     if node.type_key == "mix":
         return _mix_name(node, sources)
     if node.type_key == "subtract":
-        if output == 1:  # what was subtracted: the minus input, aligned first unless told not to
-            return strings.SOURCE_ALIGNED.format(source=sources[1]) if node.is_on("align") else sources[1]
+        if output == 1:  # what was subtracted: the minus input, aligned and its level matched unless told not to
+            if node.is_on("align"):
+                return strings.SOURCE_ALIGNED.format(source=sources[1])
+            return strings.SOURCE_MATCHED.format(source=sources[1]) if node.is_on("match") else sources[1]
         return strings.SOURCE_SUBTRACTED.format(source=sources[0], minus=sources[1])
+    if node.type_key == "match":
+        return strings.SOURCE_MATCHED.format(source=sources[1])  # (sources[0] is the reference)
     return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.output_labels()[output])
 
 
@@ -590,6 +594,11 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                                  quality),
                           uses=(source, reference), notes=notes, makes=(key,)))
 
+    def add_match(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str) -> None:
+        steps.append(Step(strings.STEP_MATCH.format(source=name, reference=reference_name),
+                          _match(source, reference, key, name, reference_name), uses=(source, reference),
+                          makes=(key,)))
+
     def require(node_id: int, output: int) -> tuple:
         """Add the steps that produce this node output, if not already there; return its store key."""
         node = graph.nodes[node_id]
@@ -662,6 +671,14 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 name = describe(*feeds[(node_id, 1)])
                 add_align(source, reference, key, name, reference_name, node, match=node.choice("polarity") != KEEP)
             return key
+        if node.type_key == "match":
+            key = ("node", node_id, 0)
+            if key not in done:
+                reference = require(*feeds[(node_id, 0)])
+                source = require(*feeds[(node_id, 1)])
+                done.add(key)
+                add_match(source, reference, key, describe(*feeds[(node_id, 1)]), describe(*feeds[(node_id, 0)]))
+            return key
         if node.type_key == "subtract":
             key = ("node", node_id, 0)
             if key not in done:
@@ -675,6 +692,10 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                     aligned = ("aligned", node_id)
                     add_align(minus, source, aligned, minus_name, name, node, match=True)
                     minus = aligned
+                if node.is_on("match"):
+                    matched = ("matched", node_id)
+                    add_match(minus, source, matched, minus_name, name)
+                    minus = matched
                 subtracted[node_id] = minus
                 steps.append(Step(strings.STEP_SUBTRACT.format(source=name, minus=minus_name),
                                   _subtract(source, minus, key, name, minus_name), uses=(source, minus),
@@ -889,6 +910,27 @@ def _subtract(source: tuple, minus: tuple, key: tuple, name: str, minus_name: st
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_SUBTRACT.format(source=name, minus=minus_name)) from None
         return []
+    return action
+
+
+def _match(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str):
+    """Scale source by the gain that best matches it to reference, keeping its polarity (see audio.matching_gain)."""
+    def action(ctx: Context) -> list:
+        x = ctx.store[source]
+        g, sign = audio.matching_gain(x, ctx.store[reference])
+        if sign == 0:
+            ctx.store[key] = x
+            return [(WARNING, strings.LOG_MATCH_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
+        try:
+            ctx.store[key] = x * g
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_MATCH.format(source=name)) from None
+        db = 20 * math.log10(g)
+        gain = (f"{db:+.2f}" if round(db, 2) else "0").replace("-", "−")
+        lines = [(INFO, strings.LOG_MATCH.format(source=name, gain=gain, reference=reference_name))]
+        if sign < 0:
+            lines.append((INFO, strings.LOG_MATCH_OPPOSITE.format(source=name, reference=reference_name)))
+        return lines
     return action
 
 

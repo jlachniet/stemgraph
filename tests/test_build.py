@@ -450,7 +450,7 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     assert problems(g) == ["The audio input of Align has nothing connected to it."]
 
 
-def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off") -> int:
+def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off", match="") -> int:
     node = g.add_node("subtract", 250, 0)
     set_drift(g, node.id, drift)
     if source is not None:
@@ -458,6 +458,7 @@ def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drif
     if minus is not None:
         g.connect(minus, 0, node.id, 1)
     g.set_value(node.id, "align", align)
+    g.set_value(node.id, "match", match)
     return node.id
 
 
@@ -483,7 +484,7 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, alignmen
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
         "Loading master.wav", "Loading late.wav", "Aligning Instrumental to Master",
-        "Subtracting Instrumental from Master", "Writing Vocals.wav"]
+        "Matching the level of Instrumental to Master", "Subtracting Instrumental from Master", "Writing Vocals.wav"]
     # The vocals in the master pull the best fit a few thousandths of a sample off 700 in a clip this short, so
     # a little of the instrumental is left, and its band-limited shift rings a little past the end.
     moved = [text for kind, text in lines if text.startswith("Moved Instrumental earlier by ")]
@@ -503,7 +504,7 @@ def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, a
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late))
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), match="off")
     g.set_value(node, "alignment", alignment)
     g.set_value(node, "precision", "whole_sample")
     add_output(g, "Vocals", node)
@@ -518,7 +519,8 @@ def test_subtract_without_aligning_pads_the_shorter_input(tmp_path):
     out.mkdir()
     song, vocals = tone(tmp_path / "song.wav"), tone(tmp_path / "vocals.wav", frames=2205)
     g = Graph()
-    add_output(g, "Out", add_subtract(g, add_input(g, "Song", song), add_input(g, "Vocals", vocals), align="off"))
+    add_output(g, "Out", add_subtract(g, add_input(g, "Song", song), add_input(g, "Vocals", vocals), align="off",
+                                       match="off"))
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
         "Loading song.wav", "Loading vocals.wav", "Subtracting Vocals from Song", "Writing Out.wav"]
@@ -540,13 +542,15 @@ def test_what_a_subtract_took_away_is_named_after_its_minus_input(tmp_path):
     song, inst = add_input(g, "Song", tone(tmp_path / "song.wav")), add_input(g, "Inst", tone(tmp_path / "i.wav"))
     add_output(g, "", add_subtract(g, song, inst), src_output=1, y=0)
     add_output(g, "", add_subtract(g, song, inst, align="off"), src_output=1, y=100)
-    assert list(build.output_names(g).values()) == ["Inst aligned", "Inst"]
+    add_output(g, "", add_subtract(g, song, inst, align="off", match="off"), src_output=1, y=200)
+    add_output(g, "", add_subtract(g, song, inst, match="off"), src_output=1, y=300)
+    assert list(build.output_names(g).values()) == ["Inst aligned", "Inst matched", "Inst", "Inst aligned 2"]
 
 
-@pytest.mark.parametrize("align", ["", "off"])
-def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align):
+@pytest.mark.parametrize("align, match", [("", ""), ("off", ""), ("off", "off")])
+def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align, match):
     """The subtracted output is the minus input as it was subtracted: aligned and its polarity matched first,
-    unless Align first is unchecked."""
+    unless Align first is unchecked, and its level matched, unless Match level is unchecked."""
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -555,11 +559,13 @@ def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align):
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), align=align)
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), align=align,
+                        match=match)
     add_output(g, "Vocals", node, y=0)
     add_output(g, "Taken", node, src_output=1, y=100)
     ok, labels, _ = run(make_plan(g), out)
     assert ok and sum(label.startswith("Aligning") for _, label in labels) == (align == "")  # aligned once
+    assert sum(label.startswith("Matching") for _, label in labels) == (match == "")
     vocals_out, taken = read(out / "Vocals.wav").astype(np.float64), read(out / "Taken.wav").astype(np.float64)
     n = max(len(vocals_out), len(taken))
     total = np.zeros((n, 2))
@@ -570,8 +576,85 @@ def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align):
     assert not total[len(master_audio):].any() or align == ""  # (an aligned copy may ring past the end)
     if align == "":  # the instrumental, back in place and the right way up
         assert np.allclose(taken[:len(inst)], inst, atol=0.01)
-    else:
+    elif match == "off":
         assert np.array_equal(taken, read(late))
+
+
+@pytest.mark.parametrize("match", ["", "off"])
+def test_subtract_matches_the_level_of_what_it_takes_away(tmp_path, match):
+    out = tmp_path / "out"
+    out.mkdir()
+    vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
+    inst = soundfile.read(noise(tmp_path / "instrumental.wav", 2), dtype="float64")[0]
+    master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
+    quiet = noise(tmp_path / "quiet.wav", 3, data=inst * 0.7)
+    g = Graph()
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", quiet), align="off",
+                        match=match)
+    add_output(g, "Vocals", node)
+    ok, _, lines = run(make_plan(g), out)
+    assert ok
+    result = read(out / "Vocals.wav")
+    changed = [text for _, text in lines if text.startswith("Changed the level of Instrumental by +")]
+    if match == "":
+        # The vocals in the master pull the fit off a little in a clip this short.
+        assert len(changed) == 1 and changed[0].endswith(" dB to match Master.")
+        assert abs(float(changed[0].split()[6][1:]) - 20 * np.log10(1 / 0.7)) < 0.1
+        assert np.allclose(result, vocals, atol=0.01)
+    else:
+        assert not changed and np.allclose(result, vocals + inst * 0.3, atol=1e-6)
+
+
+def add_match(g: Graph, reference: int | None, source: int | None) -> int:
+    node = g.add_node("match", 250, 0)
+    if reference is not None:
+        g.connect(reference, 0, node.id, 0)
+    if source is not None:
+        g.connect(source, 0, node.id, 1)
+    return node.id
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_match_level_scales_the_audio_to_the_reference_keeping_its_polarity(tmp_path, sign):
+    out = tmp_path / "out"
+    out.mkdir()
+    loud = read(tone(tmp_path / "loud.wav")).astype(np.float64)
+    quiet = noise(tmp_path / "quiet.wav", 0, data=loud * 0.5 * sign)
+    g = Graph()
+    add_output(g, "Out", add_match(g, add_input(g, "Loud", str(tmp_path / "loud.wav")), add_input(g, "Quiet", quiet)))
+    plan = make_plan(g)
+    assert [s.label for s in plan.steps] == [
+        "Loading loud.wav", "Loading quiet.wav", "Matching the level of Quiet to Loud", "Writing Out.wav"]
+    ok, _, lines = run(plan, out)
+    assert ok and (build.INFO, "Changed the level of Quiet by +6.02 dB to match Loud.") in lines
+    assert ((build.INFO, "Quiet has the opposite polarity to Loud; left as it is.") in lines) == (sign < 0)
+    assert np.allclose(read(out / "Out.wav"), loud * sign, atol=1e-6)
+
+
+def test_match_level_leaves_audio_with_nothing_in_common_alone(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    song = tone(tmp_path / "song.wav")
+    silence = noise(tmp_path / "silence.wav", 0, data=np.zeros((4410, 2)))
+    g = Graph()
+    add_output(g, "Out", add_match(g, add_input(g, "Silence", silence), add_input(g, "Song", song)))
+    ok, _, lines = run(make_plan(g), out)
+    assert ok and (build.WARNING, "Song is silent or has nothing in common with Silence, so its level was left as "
+                                  "it is.") in lines
+    assert np.array_equal(read(out / "Out.wav"), read(song))
+
+
+def test_matched_outputs_are_named_after_their_audio(tmp_path):
+    g = Graph()
+    stem = add_input(g, "Vocals", tone(tmp_path / "vocals.wav"))
+    add_output(g, "", add_match(g, add_input(g, "Song", tone(tmp_path / "song.wav")), stem))
+    assert list(build.output_names(g).values()) == ["Vocals matched"]
+
+
+def test_unconnected_match_level_inputs_are_named(tmp_path):
+    g = Graph()
+    add_output(g, "Out", add_match(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None))
+    assert problems(g) == ["The audio input of Match Level has nothing connected to it."]
 
 
 def test_unconnected_subtract_inputs_are_named(tmp_path):
