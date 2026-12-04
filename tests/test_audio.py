@@ -206,6 +206,15 @@ def test_invert_flips_only_the_given_channels(channels):
         assert np.array_equal(y[:, channel], expected)
 
 
+def test_gain_scales_by_decibels():
+    x = np.random.default_rng(11).uniform(-1, 1, (1000, 2))
+    original = x.copy()
+    assert np.allclose(audio.gain(x, -6.0206), x / 2, atol=1e-6)
+    assert np.allclose(audio.gain(x, 20), x * 10)
+    assert np.array_equal(audio.gain(x, 0), x)
+    assert np.array_equal(x, original)  # the input is left alone
+
+
 def test_mix_adds_and_subtracts():
     rng = np.random.default_rng(10)
     a, b, c = (rng.uniform(-1, 1, (1000, 2)) for _ in range(3))

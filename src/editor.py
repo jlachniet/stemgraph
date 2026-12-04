@@ -42,9 +42,11 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QGraphicsEllipseItem,
     QGraphicsItem,
@@ -58,6 +60,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
+    QSlider,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
@@ -77,6 +80,8 @@ from graph import (
     DEFAULT_NOT_FIRST,
     FREE_FIELDS,
     GRID,
+    LEVEL_DECIMALS,
+    LEVELS,
     NODE_TYPES,
     OFF,
     SEPARATE_OPTIONS,
@@ -86,7 +91,9 @@ from graph import (
     Connection,
     Graph,
     Node,
+    level_value,
     load_fragment,
+    parse_level,
     snap,
 )
 from project import ViewState
@@ -138,7 +145,7 @@ BAND_SCROLL_INTERVAL = 16  # ms between selection-box scrolling ticks
 # group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
 MENU_GROUPS = [
     ["input", "output"],
-    ["align", "invert", "mix", "mvsep", "split_mid_side", "subtract"],
+    ["align", "gain", "invert", "mix", "mvsep", "split_mid_side", "subtract"],
 ]
 
 # Radix Colors dark scales (see docs/design.md)
@@ -170,7 +177,7 @@ MENU_SEPARATOR = "#484848"       # gray-7
 MENU_HEADING = "#b4b4b4"         # gray-11, muted text
 
 FIELD_STYLE = f"""
-QLineEdit, QPushButton, QComboBox {{
+QLineEdit, QPushButton, QComboBox, QAbstractSpinBox {{
     background: {FIELD_BACKGROUND}; color: {TEXT.name()};
     border: 1px solid {FIELD_BORDER}; border-radius: 3px;
     padding: 0 4px; text-align: left;
@@ -195,6 +202,17 @@ QComboBox QAbstractItemView QScrollBar::add-page, QComboBox QAbstractItemView QS
 /* QLineEdit adds its own ~3px text margin; the padding lines its text up with buttons */
 QLineEdit {{ padding: 0 1px; placeholder-text-color: {PLACEHOLDER_TEXT.name()}; }}
 QLineEdit:focus, QPushButton:hover, QComboBox:hover, QComboBox:focus {{ border-color: {FIELD_BORDER_ACTIVE}; }}
+QAbstractSpinBox:hover, QAbstractSpinBox:focus {{ border-color: {FIELD_BORDER_ACTIVE}; }}
+/* A number box's text is a QLineEdit of its own, inside the box's border */
+QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:focus {{ border: none; background: transparent; padding: 0; }}
+/* Number boxes have no arrow buttons. Without this, the style sheet leaves the box's text 1px wide. */
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 0; border: none; subcontrol-origin: border; }}
+/* A level's slider (see LevelField): a thin track and a round knob */
+QSlider::groove:horizontal {{ height: 4px; background: {FIELD_BORDER}; border-radius: 2px; }}
+QSlider::handle:horizontal {{
+    width: 12px; margin: -4px 0; border-radius: 6px; background: {PLACEHOLDER_TEXT.name()};
+}}
+QSlider::handle:horizontal:hover, QSlider::handle:horizontal:pressed {{ background: {TEXT.name()}; }}
 """
 
 CONTROLS_STYLE = FIELD_STYLE + f"""
@@ -497,6 +515,7 @@ FIELD_CAPTIONS = {
     "name": strings.NAME_CAPTION,
     "algorithm": strings.ALGORITHM_CAPTION,
     "channels": strings.CHANNELS_CAPTION,
+    "gain": strings.GAIN_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,
     "drift": strings.DRIFT_CAPTION,
     "precision": strings.PRECISION_CAPTION,
@@ -655,6 +674,71 @@ class CheckField(QCheckBox):
         painter.end()
 
 
+class LevelField(QWidget):
+    """A level node field in dB (see graph.LEVELS): a slider and a number box, kept in step. The number box takes
+    any level in its wider range; the slider then rests at its end. Tab goes to the number box, as the slider takes
+    no keyboard focus."""
+
+    # The level as stored (see graph.level_value), and whether that ends an undo step: dragging the slider is one
+    # step, ended when it's let go, and the number box makes one when Enter is pressed or it's left.
+    changed = Signal(str, bool)
+    SCALE = 10 ** LEVEL_DECIMALS  # slider positions per dB
+    BOX_GAP = 6  # between the slider and the number box
+
+    def __init__(self, name: str, value: str) -> None:
+        super().__init__()
+        self.name = name
+        (low, high), (box_low, box_high) = LEVELS[name]
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(self.BOX_GAP)
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(round(low * self.SCALE), round(high * self.SCALE))
+        self.slider.setPageStep(self.SCALE)  # a click beside the knob moves it 1 dB
+        self.slider.setFocusPolicy(Qt.NoFocus)
+        self.box = QDoubleSpinBox()
+        self.box.setRange(box_low, box_high)
+        self.box.setDecimals(LEVEL_DECIMALS)
+        self.box.setSingleStep(0.5)
+        self.box.setSuffix(strings.DB_SUFFIX)
+        self.box.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.box.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.box.setKeyboardTracking(False)  # a level each time Enter is pressed or the box is left, not per key
+        widest = self.box.textFromValue(box_low) + strings.DB_SUFFIX
+        self.box.setFixedWidth(self.box.fontMetrics().horizontalAdvance(widest) + 16)
+        layout.addWidget(self.slider, 1)
+        layout.addWidget(self.box)
+        self.setFocusProxy(self.box)
+        self.show_value(value)
+        self.slider.valueChanged.connect(self._slid)
+        self.slider.sliderReleased.connect(lambda: self.changed.emit(self.value(), True))
+        self.box.valueChanged.connect(self._typed)
+
+    def value(self) -> str:
+        return level_value(self.box.value())
+
+    def show_value(self, value: str) -> None:
+        db = parse_level(self.name, value)
+        for widget in (self.slider, self.box):
+            widget.blockSignals(True)
+        self.slider.setValue(round(db * self.SCALE))
+        self.box.setValue(db)
+        for widget in (self.slider, self.box):
+            widget.blockSignals(False)
+
+    def _slid(self, position: int) -> None:
+        self.box.blockSignals(True)
+        self.box.setValue(position / self.SCALE)
+        self.box.blockSignals(False)
+        self.changed.emit(self.value(), not self.slider.isSliderDown())
+
+    def _typed(self, db: float) -> None:
+        self.slider.blockSignals(True)
+        self.slider.setValue(round(db * self.SCALE))
+        self.slider.blockSignals(False)
+        self.changed.emit(self.value(), True)
+
+
 class NodeItem(ShiftSelects, QGraphicsItem):
     def __init__(self, node: Node, input_count: int) -> None:
         super().__init__()
@@ -742,6 +826,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
             widget = self._choice_field(name)
         elif name in TOGGLES:
             widget = self._check_field(name)
+        elif name in LEVELS:
+            widget = self._level_field(name)
         else:
             widget = self._file_field()
         self._add_widget(name, widget)
@@ -878,6 +964,11 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         field.setToolTip(tip)
         field.setChecked(self.node.values.get(name, "") != OFF)  # as stored, even while hidden
         field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, "" if checked else OFF))
+        return field
+
+    def _level_field(self, name: str) -> QWidget:
+        field = LevelField(name, self.node.values.get(name, ""))
+        field.changed.connect(lambda value, done: self.scene().set_value(self.node.id, name, value, commit=done))
         return field
 
     def _file_field(self) -> QWidget:
@@ -1193,7 +1284,9 @@ class EditorScene(QGraphicsScene):
         self.addItem(item)
         self.node_items[node.id] = item
 
-    def set_value(self, node_id: int, name: str, value: str) -> None:
+    def set_value(self, node_id: int, name: str, value: str, commit: bool = True) -> None:
+        """Change a node's field. A change made in steps (typing a name, dragging a slider) passes `commit` False
+        until the last, so that it's one undo step."""
         self.graph.set_value(node_id, name, value)
         if name in TOGGLES or name in AUTO_HIDES or name in SHOWN_ON:  # it shows or hides other fields
             self.node_items[node_id].show_values()
@@ -1201,7 +1294,7 @@ class EditorScene(QGraphicsScene):
             self._update_wires(node_id)
             self.nodes_changed.emit()
         self.edited.emit()
-        if name != "name":  # typing a name is committed when the box is left
+        if commit and name != "name":  # typing a name is committed when the box is left
             self.commit()
 
     # --- Separate nodes ---

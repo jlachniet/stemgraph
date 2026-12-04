@@ -1,6 +1,6 @@
 import pytest
 
-from graph import EXACT, GRID, RATES, SETTINGS, SOXR_QUALITY, Connection, Graph, load_fragment
+from graph import EXACT, GRID, RATES, SETTINGS, SOXR_QUALITY, Connection, Graph, level_value, load_fragment
 
 
 def make(*type_keys):
@@ -120,6 +120,23 @@ def test_invert_channels_is_a_choice_defaulting_to_both():
     graph.set_value(invert.id, "channels", "right")
     with pytest.raises(ValueError):
         graph.set_value(invert.id, "channels", "middle")
+
+
+def test_gain_is_a_level_in_db_defaulting_to_0():
+    graph = Graph()
+    gain = graph.add_node("gain", 0, 0)
+    assert gain.level("gain") == 0
+    for value, db in [("-6", -6), ("2.5", 2.5), ("-60", -60), ("24", 24), ("", 0)]:
+        graph.set_value(gain.id, "gain", value)
+        assert gain.level("gain") == db
+    for value in ["-60.5", "24.1", "loud", "nan", "inf", "1e3", "+3", " 3", "3."]:
+        with pytest.raises(ValueError):
+            graph.set_value(gain.id, "gain", value)
+
+
+@pytest.mark.parametrize("db, value", [(0, ""), (-0.04, ""), (-6, "-6"), (2.5, "2.5"), (2.46, "2.5"), (-60, "-60")])
+def test_level_value_rounds_and_drops_trailing_zeros(db, value):
+    assert level_value(db) == value
 
 
 def test_auto_resolves_to_its_current_choice():

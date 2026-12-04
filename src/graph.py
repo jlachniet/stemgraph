@@ -13,8 +13,8 @@ class NodeType:
     title: str
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
-    # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown) or a key of
-    # TOGGLES (a checkbox).
+    # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown), a key of
+    # TOGGLES (a checkbox) or a key of LEVELS (a slider with a number box).
     fields: tuple[str, ...] = ()
     # Growing inputs, all named inputs[0]: one per connection, then an empty one below them for adding more.
     growing: bool = False
@@ -116,6 +116,32 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 OFF = "off"
 TOGGLES = {"align": ("alignment", "drift", "precision")}
 
+# Fields holding a level in dB, each with its slider's range and the number box's wider one: (low, high). The default,
+# 0 dB, is stored as "", so that a node left on it saves the same as one never touched; others as the number rounded
+# to LEVEL_DECIMALS places, without trailing zeros ("-6", "2.5").
+LEVELS = {"gain": ((-24.0, 24.0), (-60.0, 24.0))}
+LEVEL_DECIMALS = 1
+
+
+def level_value(db: float) -> str:
+    """A level as stored: rounded to LEVEL_DECIMALS places, "" for 0 dB."""
+    db = round(db, LEVEL_DECIMALS)
+    return "" if db == 0 else f"{db:.{LEVEL_DECIMALS}f}".rstrip("0").rstrip(".")
+
+
+def parse_level(name: str, value: str) -> float:
+    """A stored level in dB. Raises ValueError if `value` isn't a number in the number box's range."""
+    if value == "":
+        return 0.0
+    if not re.fullmatch(r"-?\d{1,3}(\.\d+)?", value):
+        raise ValueError(f"{value!r} is not a level")
+    db = float(value)
+    low, high = LEVELS[name][1]
+    if not low <= db <= high:
+        raise ValueError(f"{value!r} is outside {name!r}'s range")
+    return db
+
+
 # A Separate node's fields, set from MVSEP's list of models rather than checked against fixed choices: the model
 # (MVSEP's render_id), its name (kept so the node still reads sensibly when the model can't be looked up), and the
 # model's options, by MVSEP's names for them.
@@ -140,6 +166,7 @@ NODE_TYPES = {
         strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO, strings.PORT_SUBTRACTED),
         fields=("align", "alignment", "drift", "precision"),
     ),
+    "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",), width=10),
     "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
     "mvsep": NodeType(
         strings.NODE_MVSEP, (strings.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
@@ -176,6 +203,10 @@ class Node:
         """The value of a dropdown field in effect, with AUTO resolved to the choice it currently stands for."""
         value = self._in_effect(name)
         return AUTO_CHOICE[name] if value == AUTO and name in AUTO_CHOICE else value
+
+    def level(self, name: str) -> float:
+        """A level field's value in dB (see LEVELS)."""
+        return parse_level(name, self.values.get(name, ""))
 
     def is_on(self, name: str) -> bool:
         """Whether a checkbox field is in effect checked."""
@@ -252,6 +283,8 @@ class Graph:
             raise ValueError(f"{value!r} is not a choice for {name!r}")
         if name in TOGGLES and value not in ("", OFF):
             raise ValueError(f"{value!r} is not a checkbox value")
+        if name in LEVELS:
+            parse_level(name, value)
         if name in FREE_FIELDS and len(value) > 1000:
             raise ValueError(f"{name!r} is too long")
         node.values[name] = value

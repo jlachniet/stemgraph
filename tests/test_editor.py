@@ -20,6 +20,7 @@ from editor import (
     CheckField,
     ChoiceField,
     EditorView,
+    LevelField,
     audio_files,
 )
 from graph import GRID, NODE_TYPES, Connection, Graph
@@ -165,7 +166,7 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "align", "invert", "mix", "mvsep", "split_mid_side",
+    assert entries == ["input", "output", None, "align", "gain", "invert", "mix", "mvsep", "split_mid_side",
                        "subtract"]
 
 
@@ -244,6 +245,46 @@ def test_invert_channels_is_a_dropdown_defaulting_to_both(view):
     assert field.currentIndex() == 0
     field.setCurrentIndex(2)
     assert graph.nodes[invert.id].values["channels"] == "right"
+
+
+def test_gain_is_a_slider_and_a_number_box_kept_in_step(view):
+    graph = Graph()
+    gain = graph.add_node("gain", 0, 0)
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    (proxy,) = scene.node_items[gain.id].fields
+    field = proxy.widget()
+    assert isinstance(field, LevelField)
+    assert field.slider.value() == 0 and field.box.value() == 0 and field.box.text() == "0.0 dB"
+
+    # Dragging the slider is one undo step, ended when it's let go.
+    field.slider.setSliderDown(True)
+    field.slider.setValue(-35)
+    field.slider.setValue(-60)
+    assert gain.values["gain"] == "-6" and field.box.value() == -6
+    assert not scene.can_redo() and scene._committed != graph.state()
+    field.slider.setSliderDown(False)
+    field.slider.sliderReleased.emit()
+    assert scene._committed == graph.state()
+    view.scene().undo()
+    assert graph.nodes[gain.id].values.get("gain", "") == ""
+
+    # A typed level beyond the slider's range leaves the slider at its end.
+    field = scene.node_items[gain.id].fields[0].widget()
+    field.box.setValue(-40.3)
+    assert graph.nodes[gain.id].values["gain"] == "-40.3"
+    assert field.slider.value() == field.slider.minimum()
+    field.box.setValue(0)
+    assert graph.nodes[gain.id].values["gain"] == ""  # 0 dB is the default, stored as ""
+
+
+def test_a_saved_gain_shows_in_its_slider_and_box(view):
+    graph = Graph()
+    gain = graph.add_node("gain", 0, 0)
+    graph.set_value(gain.id, "gain", "2.5")
+    view.set_graph(graph, ViewState())
+    field = view.scene().node_items[gain.id].fields[0].widget()
+    assert field.slider.value() == 25 and field.box.value() == 2.5
 
 
 def test_unchecking_align_first_hides_the_algorithm_and_drift_and_moves_the_ports_up(view):

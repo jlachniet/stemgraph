@@ -660,6 +660,47 @@ def test_build_writes_the_inverted_audio(tmp_path, channels, signs):
     assert np.array_equal(read(out / "Out.wav"), source * np.array(signs, dtype=np.float32))
 
 
+def add_gain(g: Graph, source: int | None, value: str = "") -> int:
+    node = g.add_node("gain", 250, 0)
+    if source is not None:
+        g.connect(source, 0, node.id, 0)
+    g.set_value(node.id, "gain", value)
+    return node.id
+
+
+def test_gain_outputs_are_named_after_their_source_and_level(tmp_path):
+    g = Graph()
+    song = add_input(g, "Song")
+    add_output(g, "", add_gain(g, song, "-6"), y=0)
+    add_output(g, "", add_gain(g, song, "2.5"), y=100)
+    add_output(g, "", add_gain(g, song), y=200)
+    assert list(build.output_names(g).values()) == ["Song −6 dB", "Song +2.5 dB", "Song 0 dB"]
+
+
+def test_unconnected_gain_is_a_problem(tmp_path):
+    g = Graph()
+    add_output(g, "Out", add_gain(g, None, "-6"))
+    assert "Gain" in " ".join(problems(g))
+
+
+def test_build_writes_the_audio_at_the_gain(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    path = tone(tmp_path / "song.wav")
+    g = Graph()
+    song = add_input(g, "Song", path)
+    add_output(g, "Quieter", add_gain(g, song, "-6"), y=0)
+    add_output(g, "Same", add_gain(g, song), y=100)
+    plan = make_plan(g)
+    labels = [s.label for s in plan.steps]
+    assert "Changing the level of Song by −6 dB" in labels
+    assert len([label for label in labels if label.startswith("Changing")]) == 1  # 0 dB needs no step
+    assert run(plan, out)[0]
+    source = read(path).astype(np.float64)
+    assert np.allclose(read(out / "Quieter.wav"), source * 10 ** (-6 / 20), atol=1e-7)
+    assert np.array_equal(read(out / "Same.wav"), read(path))
+
+
 def test_build_writes_the_mix_padding_shorter_tracks(tmp_path):
     out = tmp_path / "out"
     out.mkdir()

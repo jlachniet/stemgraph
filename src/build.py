@@ -38,6 +38,7 @@ from graph import (
     WHOLE_SAMPLE,
     Graph,
     Node,
+    level_value,
 )
 from separations import Separation, SeparationCache
 
@@ -187,6 +188,8 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
     "Song inverted", "Song − Instrumental"."""
     if node.type_key == "invert":
         return strings.SOURCE_INVERTED.format(source=sources[0])
+    if node.type_key == "gain":
+        return strings.SOURCE_GAIN.format(source=sources[0], gain=signed_db(node.level("gain")))
     if node.type_key == "align":
         return strings.SOURCE_ALIGNED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "mix":
@@ -196,6 +199,12 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
             return strings.SOURCE_ALIGNED.format(source=sources[1]) if node.is_on("align") else sources[1]
         return strings.SOURCE_SUBTRACTED.format(source=sources[0], minus=sources[1])
     return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.output_labels()[output])
+
+
+def signed_db(db: float) -> str:
+    """A level change as shown in names and steps: "+3", "−6", "0"."""
+    text = level_value(db) or "0"
+    return ("+" + text if db > 0 else text).replace("-", "−")
 
 
 def _mix_name(node: Node, sources: list[str]) -> str:
@@ -609,6 +618,18 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 steps.append(Step(strings.STEP_INVERT.format(source=name), _invert(source, key, name, channels),
                                   uses=(source,), makes=(key,)))
             return key
+        if node.type_key == "gain":
+            source = require(*feeds[(node_id, 0)])
+            db = node.level("gain")
+            if not db:  # nothing to change
+                return source
+            key = ("node", node_id, 0)
+            if key not in done:
+                done.add(key)
+                name = describe(*feeds[(node_id, 0)])
+                steps.append(Step(strings.STEP_GAIN.format(source=name, gain=signed_db(db)),
+                                  _gain(source, key, name, db), uses=(source,), makes=(key,)))
+            return key
         if node.type_key == "align":
             key = ("node", node_id, 0)
             if key not in done:
@@ -805,6 +826,16 @@ def _invert(source: tuple, key: tuple, name: str, channels: tuple[int, ...]):
             ctx.store[key] = audio.invert(ctx.store[source], channels)
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_INVERT.format(source=name)) from None
+        return []
+    return action
+
+
+def _gain(source: tuple, key: tuple, name: str, db: float):
+    def action(ctx: Context) -> list:
+        try:
+            ctx.store[key] = audio.gain(ctx.store[source], db)
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_GAIN.format(source=name)) from None
         return []
     return action
 

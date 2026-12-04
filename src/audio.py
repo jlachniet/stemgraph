@@ -358,6 +358,11 @@ def invert(x: np.ndarray, channels: tuple[int, ...]) -> np.ndarray:
     return y
 
 
+def gain(x: np.ndarray, db: float) -> np.ndarray:
+    """A copy of `x` made `db` decibels louder (quieter if negative)."""
+    return x * 10 ** (db / 20)
+
+
 def mix(tracks: list[np.ndarray], subtracted: list[bool]) -> np.ndarray:
     """The sum of the tracks, with the subtracted ones taken away instead. Shorter tracks are padded with silence
     at the end, so the result is as long as the longest."""
