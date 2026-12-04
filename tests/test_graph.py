@@ -179,7 +179,7 @@ def test_choosing_auto_resets_and_hides_the_alignment_settings():
 def test_subtract_aligns_first_unless_unchecked_which_hides_the_algorithm():
     graph = Graph()
     subtract = graph.add_node("subtract", 0, 0)
-    assert subtract.type.inputs == ("audio", "minus") and subtract.type.outputs == ("audio",)
+    assert subtract.type.inputs == ("audio", "minus") and subtract.type.outputs == ("audio", "subtracted")
     assert subtract.is_on("align") and subtract.shown_fields() == ("align", "alignment")
     assert subtract.choice("alignment") == "gcc_phat"  # the same choices as an Align
     assert subtract.choice("precision") == "" and subtract.choice("drift") == ""

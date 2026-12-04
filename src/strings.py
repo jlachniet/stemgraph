@@ -21,6 +21,7 @@ NODE_SUBTRACT = "Subtract"
 PORT_AUDIO = "audio"
 PORT_REFERENCE = "reference"
 PORT_MINUS = "minus"
+PORT_SUBTRACTED = "subtracted"  # a Subtract's second output: what it took away (added to the first, the audio)
 PORT_CENTER = "center"
 PORT_SIDE = "side"
 NAME_CAPTION = "Name:"

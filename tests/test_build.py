@@ -525,6 +525,45 @@ def test_subtracted_outputs_are_named_like_a_mix(tmp_path):
     assert list(build.output_names(g).values()) == ["Song − Instrumental"]
 
 
+def test_what_a_subtract_took_away_is_named_after_its_minus_input(tmp_path):
+    g = Graph()
+    song, inst = add_input(g, "Song", tone(tmp_path / "song.wav")), add_input(g, "Inst", tone(tmp_path / "i.wav"))
+    add_output(g, "", add_subtract(g, song, inst), src_output=1, y=0)
+    add_output(g, "", add_subtract(g, song, inst, align="off"), src_output=1, y=100)
+    assert list(build.output_names(g).values()) == ["Inst aligned", "Inst"]
+
+
+@pytest.mark.parametrize("align", ["", "off"])
+def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align):
+    """The subtracted output is the minus input as it was subtracted: aligned and its polarity matched first,
+    unless Align first is unchecked."""
+    out = tmp_path / "out"
+    out.mkdir()
+    vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
+    instrumental = noise(tmp_path / "instrumental.wav", 2)
+    inst = soundfile.read(instrumental, dtype="float64")[0]
+    master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
+    late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
+    g = Graph()
+    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), align=align)
+    add_output(g, "Vocals", node, y=0)
+    add_output(g, "Taken", node, src_output=1, y=100)
+    ok, labels, _ = run(make_plan(g), out)
+    assert ok and sum(label.startswith("Aligning") for _, label in labels) == (align == "")  # aligned once
+    vocals_out, taken = read(out / "Vocals.wav").astype(np.float64), read(out / "Taken.wav").astype(np.float64)
+    n = max(len(vocals_out), len(taken))
+    total = np.zeros((n, 2))
+    total[:len(vocals_out)] += vocals_out
+    total[:len(taken)] += taken
+    master_audio = soundfile.read(master, dtype="float64")[0]
+    assert np.allclose(total[:len(master_audio)], master_audio, atol=1e-6)  # (to float32 rounding)
+    assert not total[len(master_audio):].any() or align == ""  # (an aligned copy may ring past the end)
+    if align == "":  # the instrumental, back in place and the right way up
+        assert np.allclose(taken[:len(inst)], inst, atol=0.01)
+    else:
+        assert np.array_equal(taken, read(late))
+
+
 def test_unconnected_subtract_inputs_are_named(tmp_path):
     g = Graph()
     add_output(g, "Out", add_subtract(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None))

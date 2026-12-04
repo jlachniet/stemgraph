@@ -143,6 +143,8 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
     if node.type_key == "mix":
         return _mix_name(node, sources)
     if node.type_key == "subtract":
+        if output == 1:  # what was subtracted: the minus input, aligned first unless told not to
+            return strings.SOURCE_ALIGNED.format(source=sources[1]) if node.is_on("align") else sources[1]
         return strings.SOURCE_SUBTRACTED.format(source=sources[0], minus=sources[1])
     return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.type.outputs[output])
 
@@ -287,6 +289,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible."""
     steps: list[Step] = []
     done: set = set()  # store keys some step already produces
+    subtracted: dict[int, tuple] = {}  # by Subtract node id, the store key of what it subtracted
     rate = RATES[graph.setting("rate")]
     resampling = graph.setting("resampling")
     quality = SOXR_QUALITY.get(resampling)  # None for exact resampling
@@ -374,9 +377,11 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                     aligned = ("aligned", node_id)
                     add_align(minus, source, aligned, minus_name, name, node, match=True)
                     minus = aligned
+                subtracted[node_id] = minus
                 steps.append(Step(strings.STEP_SUBTRACT.format(source=name, minus=minus_name),
                                   _subtract(source, minus, key, name, minus_name), uses=(source, minus)))
-            return key
+            # The second output is what was subtracted, so that adding it to the first gives back the audio.
+            return key if output == 0 else subtracted[node_id]
         if node.type_key == "mix":
             key = ("node", node_id, 0)
             if key not in done:
