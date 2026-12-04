@@ -32,6 +32,7 @@ from editor import (
     app_settings,
     audio_files,
     dropped_paths,
+    new_graph,
 )
 from graph import Graph
 from progress import ProgressDialog
@@ -142,7 +143,7 @@ class MainWindow(QMainWindow):
         self.store = separation_store()
         self.store.prune()
         self.separations = SeparationCache(self.store)  # the open project's MVSEP separations
-        self.view = EditorView(Graph())
+        self.view = EditorView(new_graph())
         self.view.scene_replaced.connect(self._watch_scene)
         self.setCentralWidget(self.view)
         self._build_menu()
@@ -368,7 +369,7 @@ class MainWindow(QMainWindow):
         if isinstance(self.panel, StartPanel) and self.panel.isVisible():
             if not self.maybe_save():
                 return
-            self._show(Graph(), ViewState(), None)
+            self._show(new_graph(), ViewState(), None)
             pos = target = None
         self._close_panel()
         scene = self.view.scene()
@@ -383,7 +384,7 @@ class MainWindow(QMainWindow):
 
     def new(self) -> None:
         if self.maybe_save():
-            self._show(Graph(), ViewState(), None)
+            self._show(new_graph(), ViewState(), None)
 
     def open(self) -> None:
         if not self.maybe_save():

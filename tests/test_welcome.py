@@ -7,6 +7,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+import editor
 import strings
 import welcome
 from editor import ChoiceField
@@ -329,10 +330,43 @@ def key_panel(win, account):  # noqa: F811
 
 def test_settings_panel_without_a_key(key_panel):
     assert isinstance(key_panel, welcome.SettingsPanel)
-    assert focused() is key_panel.key_field
+    assert focused() is key_panel.fields["rate"]
     assert key_panel.key_field.echoMode() == key_panel.key_field.EchoMode.Password
     assert key_panel.key_field.placeholderText() == strings.API_KEY_PLACEHOLDER
     assert not key_panel.save_button.isEnabled() and not key_panel.remove_button.isEnabled()
+
+
+def test_settings_panel_tab_order(key_panel):
+    order = []
+    for _ in range(3):
+        press(Qt.Key_Tab)
+        order.append(focused())
+    assert order == [key_panel.fields["resampling"], key_panel.key_field, key_panel.help]
+
+
+def test_settings_choose_what_new_projects_start_with(key_panel, win):  # noqa: F811
+    rate, resampling = key_panel.fields["rate"], key_panel.fields["resampling"]
+    assert rate.currentData() == "" and resampling.currentData() == ""
+    rate.setCurrentIndex(rate.findData("48000"))
+    resampling.setCurrentIndex(resampling.findData("exact"))
+    assert win.view.scene().graph.setting("rate") == ""  # the open project is left as it is
+    assert not win.isWindowModified()
+    key_panel.close_button.click()
+    win.new()
+    graph = win.view.scene().graph
+    assert graph.setting("rate") == "48000" and graph.setting("resampling") == "exact"
+    assert not win.isWindowModified()  # a new project is unmodified, whatever it starts with
+    win.show_settings()
+    assert win.panel.fields["rate"].currentData() == "48000"  # remembered
+    win.panel.fields["rate"].setCurrentIndex(win.panel.fields["rate"].findData(""))
+    assert welcome.new_project_setting("rate") == ""
+
+
+def test_a_new_project_setting_that_isnt_a_choice_counts_as_the_default():
+    welcome.set_new_project_setting("rate", "48000")
+    editor.app_settings().setValue(editor.NEW_PROJECT_KEY.format(name="resampling"), "nonsense")
+    graph = editor.new_graph()
+    assert graph.setting("rate") == "48000" and graph.setting("resampling") == ""
 
 
 def test_saving_a_key_checks_it_and_shows_the_account(key_panel):

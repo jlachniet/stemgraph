@@ -1,5 +1,5 @@
 """The start window shown at launch (New, Open…, recent projects), the About window, the Project Settings window and
-the Settings window (the MVSEP API key).
+the Settings window (new projects' settings and the MVSEP API key).
 
 All four are panels floating over the middle of the main window, not separate windows: Esc or a click anywhere else in
 the main window closes them, and Tab cycles through their own controls only.
@@ -49,6 +49,8 @@ from editor import (
     TEXT,
     choice_field,
     load_icon,
+    new_project_setting,
+    set_new_project_setting,
 )
 from graph import SETTINGS
 from tasks import Task
@@ -90,6 +92,7 @@ ABOUT_WIDTH = 400
 ABOUT_MAX_HEIGHT = ABOUT_WIDTH  # never taller than wide, however tall the window; the credits scroll instead
 SETTINGS_WIDTH = 400
 SETTINGS_CAPTION_GAP = 16  # between a project setting's caption and its dropdown, roomier than a node field's
+SETTINGS_INDENT = 16  # of a Settings section's items, under its heading
 LOCKUP_WIDTH = 200
 LOCKUP_GAP = 14  # between the lockup and the version
 BUTTON_HEIGHT = 32
@@ -581,6 +584,40 @@ class AboutPanel(Panel):
 # --- Project settings ---
 
 
+def settings_grid() -> QGridLayout:
+    """A grid of a caption column and a column of fields."""
+    grid = QGridLayout()
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setSpacing(0)
+    grid.setHorizontalSpacing(SETTINGS_CAPTION_GAP)
+    grid.setColumnStretch(1, 1)
+    return grid
+
+
+def add_settings(grid: QGridLayout, row: int, value, changed, indent: int = 0) -> tuple[dict[str, QWidget], int]:
+    """Add a row to a settings_grid for each project-wide setting (see graph.SETTINGS) from `row` down: its caption,
+    indented by `indent`, and a dropdown showing `value(name)` that calls `changed(name, value)` when another choice
+    is made. Returns the dropdowns by setting name, and the row below the last."""
+    fields = {}
+    captions = {"rate": strings.RATE_CAPTION, "resampling": strings.RESAMPLING_CAPTION}
+    for i, (name, caption) in enumerate(captions.items()):
+        field = choice_field(name, SETTINGS[name], value(name), mark_default=True)
+        field.setStyleSheet(FIELD_STYLE)
+        field.setFixedHeight(GRID)
+        field.setFocusPolicy(Qt.StrongFocus)
+        field.currentIndexChanged.connect(lambda index, name=name, field=field: changed(name, field.itemData(index)))
+        fields[name] = field
+        if i:
+            grid.setRowMinimumHeight(row, 8)
+            row += 1
+        label = QLabel(caption)
+        label.setContentsMargins(indent, 0, 0, 0)
+        grid.addWidget(label, row, 0)
+        grid.addWidget(field, row, 1)
+        row += 1
+    return fields, row
+
+
 class ProjectSettingsPanel(Panel):
     """The open project's project-wide settings (see graph.SETTINGS), each a dropdown, with a Close button.
 
@@ -597,24 +634,8 @@ class ProjectSettingsPanel(Panel):
         layout.addWidget(QLabel(strings.PROJECT_SETTINGS_HEADING))
         layout.addSpacing(16)
 
-        # A caption column and a column of dropdowns.
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(SETTINGS_CAPTION_GAP)
-        grid.setVerticalSpacing(8)
-        grid.setColumnStretch(1, 1)
-        self.fields = {}
-        captions = {"rate": strings.RATE_CAPTION, "resampling": strings.RESAMPLING_CAPTION}
-        for i, (name, caption) in enumerate(captions.items()):
-            field = choice_field(name, SETTINGS[name], self.scene.graph.setting(name), mark_default=True)
-            field.setStyleSheet(FIELD_STYLE)
-            field.setFixedHeight(GRID)
-            field.setFocusPolicy(Qt.StrongFocus)
-            field.currentIndexChanged.connect(
-                lambda index, name=name, field=field: self.scene.set_setting(name, field.itemData(index)))
-            self.fields[name] = field
-            grid.addWidget(QLabel(caption), i, 0)
-            grid.addWidget(field, i, 1)
+        grid = settings_grid()
+        self.fields, _ = add_settings(grid, 0, self.scene.graph.setting, self.scene.set_setting)
         layout.addLayout(grid)
 
         layout.addSpacing(24)
@@ -650,8 +671,11 @@ class ProjectSettingsPanel(Panel):
 
 
 class SettingsPanel(Panel):
-    """Settings that aren't the project's: the MVSEP API key, kept in the system's password store (see
-    credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance."""
+    """Settings that aren't the open project's, in sections, each a heading with its items indented below: the
+    project-wide settings new projects start with (kept in the settings file, see editor.new_project_setting), and
+    MVSEP's, the API key, kept in the system's password store (see credentials.py). Saving a key checks it with MVSEP
+    first, and shows the account's balance. A new project's settings apply as soon as they're chosen; the key has its
+    own Save, so its section is last, next to the buttons."""
 
     def __init__(self, window) -> None:
         super().__init__(window)
@@ -662,27 +686,40 @@ class SettingsPanel(Panel):
         layout.addWidget(QLabel(strings.SETTINGS_HEADING))
         layout.addSpacing(16)
 
-        row = QHBoxLayout()
-        row.setSpacing(SETTINGS_CAPTION_GAP)
-        row.addWidget(QLabel(strings.API_KEY_CAPTION))
+        # One grid for every section, so that all their fields line up: a heading spans it, and its items are
+        # indented below it.
+        self.grid = settings_grid()
+        self.row = 0
+        self._add_full_width(QLabel(strings.NEW_PROJECT_SETTINGS_HEADING), indent=0)
+        self._add_gap(8)
+        self.fields, self.row = add_settings(
+            self.grid, self.row, new_project_setting, set_new_project_setting, SETTINGS_INDENT)
+        self._add_gap(24)
+
+        self._add_full_width(QLabel(strings.MVSEP_SETTINGS_HEADING), indent=0)
+        self._add_gap(8)
         self.key_field = QLineEdit()
         self.key_field.setEchoMode(QLineEdit.Password)
         self.key_field.setStyleSheet(FIELD_STYLE)
         self.key_field.setFixedHeight(GRID)
         self.key_field.textChanged.connect(self._update_buttons)
         self.key_field.returnPressed.connect(self.save_key)
-        row.addWidget(self.key_field, 1)
-        layout.addLayout(row)
-        layout.addSpacing(8)
+        key_caption = QLabel(strings.API_KEY_CAPTION)
+        key_caption.setContentsMargins(SETTINGS_INDENT, 0, 0, 0)
+        self.grid.addWidget(key_caption, self.row, 0)
+        self.grid.addWidget(self.key_field, self.row, 1)
+        self.row += 1
+        self._add_gap(8)
         help_text = html.escape(strings.API_KEY_HELP, quote=False).format(link=_link(mvsep.KEY_URL), end="</a>")
         self.help = muted_label(help_text, rich=True)
+        self._add_full_width(self.help)
         fit_height(self.help, width)
-        layout.addWidget(self.help)
-        layout.addSpacing(8)
+        self._add_gap(8)
         self.status = muted_label("")
         self.status.setWordWrap(True)
         self.status.setFixedWidth(width)
-        layout.addWidget(self.status)
+        self._add_full_width(self.status)
+        layout.addLayout(self.grid)
 
         layout.addSpacing(24)
         buttons = QHBoxLayout()
@@ -705,6 +742,16 @@ class SettingsPanel(Panel):
         self._show_saved(key)
         if key:
             self._check(key, save=False)
+
+    def _add_full_width(self, widget: QWidget, indent: int = SETTINGS_INDENT) -> None:
+        """Add a row to the grid of `widget` across both columns, indented by `indent`."""
+        widget.setContentsMargins(indent, 0, 0, 0)
+        self.grid.addWidget(widget, self.row, 0, 1, 2)
+        self.row += 1
+
+    def _add_gap(self, height: int) -> None:
+        self.grid.setRowMinimumHeight(self.row, height)
+        self.row += 1
 
     @staticmethod
     def _button(text: str, slot) -> PanelButton:
@@ -784,8 +831,9 @@ class SettingsPanel(Panel):
         self._show_status(strings.API_KEY_REMOVED)
 
     def tab_order(self) -> list[QWidget]:
-        return [self.key_field, self.help, self.remove_button, self.save_button, self.close_button]
+        return [*self.fields.values(), self.key_field, self.help, self.remove_button, self.save_button,
+                self.close_button]
 
     def open(self) -> None:
         super().open()
-        self.key_field.setFocus(Qt.OtherFocusReason)
+        next(iter(self.fields.values())).setFocus(Qt.OtherFocusReason)

@@ -259,7 +259,9 @@ AUDIO_TOO_MANY_CHANNELS = "{file} has too many channels: (has {channels}, expect
 
 SETTINGS_HEADING = "Settings"
 SETTINGS_CLOSE = "Close"
-API_KEY_CAPTION = "MVSEP API key:"
+NEW_PROJECT_SETTINGS_HEADING = "New project default settings:"
+MVSEP_SETTINGS_HEADING = "MVSEP:"
+API_KEY_CAPTION = "API key:"
 API_KEY_PLACEHOLDER = "Paste your key"
 API_KEY_SAVED_PLACEHOLDER = "Saved (ends in {hint})"
 API_KEY_SAVED_PLACEHOLDER_SHORT = "Saved"
