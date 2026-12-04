@@ -365,25 +365,9 @@ def test_paste_keeps_values():
     {"format": "stemgraph-nodes", "nodes": [{"id": 1, "type": "output", "x": 0, "y": 0, "values": {}}],
      "connections": [[1, 0, 1, 0]]},
     {"format": "stemgraph-nodes", "nodes": [{"id": 1, "type": "output", "x": 0, "y": 0}], "connections": []},
-    {"format": "stemgraph-nodes", "version": 3, "nodes": [{"id": 1, "type": "output", "x": 0, "y": 0, "values": {}}],
-     "connections": []},  # from a newer version
-    {"format": "stemgraph-nodes", "version": "2", "nodes": [{"id": 1, "type": "output", "x": 0, "y": 0,
-                                                             "values": {}}], "connections": []},
 ])
 def test_load_fragment_rejects_invalid_data(data):
     assert load_fragment(data) is None
-
-
-def test_pasting_an_align_copied_from_an_older_version_keeps_its_wires():
-    """Before version 2, an Align's inputs were audio then reference; they're now reference then audio."""
-    graph, (stem, song, align) = make("input", "input", "align")
-    graph.connect(song, 0, align, 0)  # reference
-    graph.connect(stem, 0, align, 1)  # audio
-    data = graph.fragment([stem, song, align])
-    assert data["version"] == 2 and load_fragment(data).connections == graph.connections
-    old = {**data, "connections": [[stem, 0, align, 0], [song, 0, align, 1]]}
-    del old["version"]
-    assert load_fragment(old).connections == graph.connections
 
 
 def test_add_source_appends_and_skips_what_is_already_connected():

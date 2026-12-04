@@ -25,11 +25,11 @@ import tempfile
 from dataclasses import dataclass
 
 import strings
-from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph, upgrade_connections
+from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
-VERSION = 2  # 2: an Align's reference is its first input (see graph.upgrade_connections)
+VERSION = 1
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
 
@@ -188,8 +188,6 @@ def loads(text: str, project_path: str) -> tuple[Graph, ViewState]:
     for entry in _list(data.get("connections", [])):
         entry = _dict(entry)
         connections.append([_int(entry.get(key)) for key in ("src", "src_output", "dst", "dst_input")])
-    types = {node.id: node.type_key for node in graph.nodes.values()}
-    connections = upgrade_connections(types, connections, _int(data.get("version")))
     # By destination input: a growing node's input only exists once the inputs above it are connected.
     for ends in sorted(connections, key=lambda ends: (ends[2], ends[3], ends[0], ends[1])):
         before = len(graph.connections)
