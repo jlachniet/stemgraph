@@ -34,7 +34,7 @@ import zlib
 from dataclasses import dataclass
 
 import strings
-from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph, parse_outputs
+from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph, in_order, parse_outputs
 from separations import Index, Separation, SeparationCache, member
 
 EXTENSION = ".sgp"
@@ -232,8 +232,12 @@ def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
     for entry in _list(data.get("connections", [])):
         entry = _dict(entry)
         connections.append([_int(entry.get(key)) for key in ("src", "src_output", "dst", "dst_input")])
-    # By destination input: a growing node's input only exists once the inputs above it are connected.
-    for ends in sorted(connections, key=lambda ends: (ends[2], ends[3], ends[0], ends[1])):
+    # Inputs before outputs, and growing inputs in order: some ports only exist once others are connected.
+    try:
+        ordered = in_order(connections)
+    except ValueError:  # a loop
+        raise ProjectError(strings.INVALID_CONNECTION) from None
+    for ends in ordered:
         before = len(graph.connections)
         # Graph.connect enforces the same rules as the editor; it also silently replaces a wire on the same
         # input, which a valid file never needs.

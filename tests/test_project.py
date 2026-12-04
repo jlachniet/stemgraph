@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import soundfile
 
-from graph import Graph
+from graph import Connection, Graph
 from project import (
     FORMAT,
     PROJECT_MEMBER,
@@ -295,6 +295,19 @@ def test_failed_save_keeps_existing_file(tmp_path, monkeypatch):
 def test_rejects_invalid_files(text):
     with pytest.raises(ProjectError):
         loads(text, "p.sgp")
+
+
+def test_outputs_made_by_inputs_load_whatever_the_node_ids():
+    """An Align's output only exists once its audio is connected: wires are connected in that order, even when the
+    node fed by it has a lower id. A single-input Align and Subtract keep the ports they always had."""
+    node_types = {1: "output", 2: "output", 3: "input", 4: "input", 5: "align", 6: "subtract"}
+    ends = [(3, 0, 5, 0), (4, 0, 5, 1), (5, 0, 1, 0), (3, 0, 6, 0), (4, 0, 6, 1), (6, 1, 2, 0)]
+    text = project_text(
+        nodes=[{"id": i, "type": key, "x": 0, "y": 0} for i, key in node_types.items()],
+        connections=[dict(zip(("src", "src_output", "dst", "dst_input"), e, strict=True)) for e in ends],
+    )
+    graph, _ = loads(text, "p.sgp")
+    assert graph.connections == {Connection(*e) for e in ends}
 
 
 def test_ignores_unknown_keys():

@@ -445,9 +445,10 @@ class PortItem(QGraphicsEllipseItem):
         self._drag_wires: list[tuple[PortItem, QGraphicsPathItem]] = []
 
     def place(self) -> None:
-        """Put the port in its row, below the node's shown fields."""
-        self.setPos(self.node_item.width if self.is_output else 0,
-                    GRID * (self.node_item.first_port_row + self.index + 0.5))
+        """Put the port in its row, below the node's shown fields: an input's index, an output's row (see
+        NodeItem.output_rows)."""
+        row = self.node_item.output_rows[self.index] if self.is_output else self.index
+        self.setPos(self.node_item.width if self.is_output else 0, GRID * (self.node_item.first_port_row + row + 0.5))
 
     def set_open(self, open: bool) -> None:
         """Draw the port as a filled dot, or, for the empty input a growing node keeps for adding more, a ring."""
@@ -853,7 +854,7 @@ class PanField(SliderField):
 
 
 class NodeItem(ShiftSelects, QGraphicsItem):
-    def __init__(self, node: Node, input_count: int) -> None:
+    def __init__(self, node: Node, input_count: int, output_labels: tuple[str, ...], output_rows: list[int]) -> None:
         super().__init__()
         self.node = node
         self.rect = QRectF()
@@ -876,8 +877,10 @@ class NodeItem(ShiftSelects, QGraphicsItem):
                 self._add_field(name)
         self._place_fields()
         self.inputs: list[PortItem] = []
-        self.outputs = [PortItem(self, True, i) for i in range(len(node.output_labels()))]
-        self.set_inputs(input_count)
+        self.outputs: list[PortItem] = []
+        self.output_labels: tuple[str, ...] = ()
+        self.output_rows: list[int] = []  # the port row of each output
+        self.set_ports(input_count, output_labels, output_rows)
 
     def _shown(self) -> tuple[str, ...]:
         """The fields shown, top to bottom."""
@@ -911,16 +914,26 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         self._place_fields()
         for item in [*self.inputs, *self.outputs]:
             item.place()
-        self.set_inputs(len(self.inputs))
+        self.set_ports(len(self.inputs), self.output_labels, self.output_rows)
 
-    def set_inputs(self, count: int) -> None:
-        """Show `count` inputs (they change for growing nodes)."""
+    def set_ports(self, count: int, output_labels: tuple[str, ...], output_rows: list[int]) -> None:
+        """Show `count` inputs, and outputs with these labels on these rows (they change for growing nodes: see
+        Graph.input_count, output_labels and output_row)."""
+        moved = list(output_rows) != self.output_rows
+        self.output_labels, self.output_rows = tuple(output_labels), list(output_rows)
+        while len(self.outputs) > len(output_labels):
+            self._remove_child(self.outputs.pop())
+        if moved:
+            for port in self.outputs:
+                port.place()
+        self.outputs += [PortItem(self, True, i) for i in range(len(self.outputs), len(output_labels))]
         while len(self.inputs) > count:
             self._remove_child(self.inputs.pop())
         self.inputs += [PortItem(self, False, i) for i in range(len(self.inputs), count)]
         for i, port in enumerate(self.inputs):
             port.set_open(self.node.type.growing and i == count - 1)
-        rect = QRectF(0, 0, self.width, GRID * (self.first_port_row + max(count, len(self.outputs))))
+        rows = max(count, max(self.output_rows, default=-1) + 1)
+        rect = QRectF(0, 0, self.width, GRID * (self.first_port_row + rows))
         if rect != self.rect:
             self.prepareGeometryChange()
             self.rect = rect
@@ -1179,7 +1192,7 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         half = self.width / 2 - 10
         top = self.first_port_row
         for i, port in enumerate(self.inputs):
-            name = self.node.type.inputs[0 if self.node.type.growing else i]
+            name = self.node.type.inputs[min(i, len(self.node.type.inputs) - 1)]  # past the fixed, the growing one
             label = QRectF(10, GRID * (top + i), half, GRID)
             if port.is_open:  # greyed out, like a blank Name box's default: what connecting here does
                 painter.setPen(PLACEHOLDER_TEXT)
@@ -1187,10 +1200,10 @@ class NodeItem(ShiftSelects, QGraphicsItem):
                 painter.setPen(TEXT)
             else:
                 painter.drawText(label, Qt.AlignLeft | Qt.AlignVCenter, name)
-        for i, name in enumerate(self.node.output_labels()):
+        for name, row in zip(self.output_labels, self.output_rows, strict=True):
             # Where no input shares the row, a long output name can take the whole width.
-            left = self.width / 2 if i < len(self.inputs) else 10
-            label = QRectF(left, GRID * (top + i), self.width - 10 - left, GRID)
+            left = self.width / 2 if row < len(self.inputs) else 10
+            label = QRectF(left, GRID * (top + row), self.width - 10 - left, GRID)
             text = metrics.elidedText(name, Qt.ElideRight, int(label.width()))
             painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, text)
 
@@ -1417,9 +1430,15 @@ class EditorScene(QGraphicsScene):
             item.set_drop_target(item.node.id == node_id)
 
     def _add_item(self, node: Node) -> None:
-        item = NodeItem(node, self.graph.input_count(node.id))
+        item = NodeItem(node, *self._ports(node.id))
         self.addItem(item)
         self.node_items[node.id] = item
+
+    def _ports(self, node_id: int) -> tuple[int, tuple[str, ...], list[int]]:
+        """A node's input count, output labels and output rows, as NodeItem.set_ports takes them."""
+        labels = self.graph.output_labels(node_id)
+        return (self.graph.input_count(node_id), labels,
+                [self.graph.output_row(node_id, i) for i in range(len(labels))])
 
     def set_value(self, node_id: int, name: str, value: str, commit: bool = True) -> None:
         """Change a node's field. A change made in steps (typing a name, dragging a slider) passes `commit` False
@@ -1722,13 +1741,13 @@ class EditorScene(QGraphicsScene):
             self.reveal.emit(area)
 
     def sync_wires(self) -> None:
-        """Make the wire items, and the inputs of growing nodes, match the model's connections."""
+        """Make the wire items, and the ports of growing nodes, match the model's connections."""
         for connection in list(self.wire_items):
             if connection not in self.graph.connections:
                 self.removeItem(self.wire_items.pop(connection))
         for node_id, item in self.node_items.items():
             if item.node.type.growing:
-                item.set_inputs(self.graph.input_count(node_id))
+                item.set_ports(*self._ports(node_id))
         for connection in self.graph.connections:
             if connection not in self.wire_items:
                 src = self.node_items[connection.src].outputs[connection.src_output]

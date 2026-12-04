@@ -445,9 +445,9 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     g = Graph()
     add_output(g, "Out", add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav")), None))
     assert problems(g) == ["The reference input of Align has nothing connected to it."]
-    g = Graph()
-    add_output(g, "Out", add_align(g, None, add_input(g, "Song", tone(tmp_path / "song.wav"))))
-    assert problems(g) == ["The audio input of Align has nothing connected to it."]
+    g = Graph()  # an Align without audio has no output to connect
+    add_output(g, "Out", add_align(g, None, None))
+    assert problems(g) == ['Output "Out" has nothing connected to it.']
 
 
 def add_subtract(g: Graph, source: int | None, minus: int | None, align="", drift="off", match="") -> int:
@@ -661,6 +661,85 @@ def test_unconnected_subtract_inputs_are_named(tmp_path):
     g = Graph()
     add_output(g, "Out", add_subtract(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None))
     assert problems(g) == ["The minus input of Subtract has nothing connected to it."]
+
+
+def test_align_aligns_each_audio_input_to_the_reference_on_its_own_output(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    stem = tone(tmp_path / "stem.wav", silent_start=500)
+    g = Graph()
+    node = add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, 700)))
+    early = offset_copy(tmp_path / "early.wav", stem, 200)
+    assert g.add_source(add_input(g, "Early", early), 0, node) is not None
+    add_output(g, "", node, src_output=0, y=0)
+    add_output(g, "", node, src_output=1, y=100)
+    assert list(build.output_names(g).values()) == ["Stem aligned", "Early aligned"]
+    ok, labels, _ = run(make_plan(g), out)
+    assert ok and [label for _, label in labels] == [
+        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Writing Stem aligned.wav",
+        "Loading early.wav", "Aligning Early to Mix", "Writing Early aligned.wav"]
+    assert np.array_equal(read(out / "Stem aligned.wav"), audio.shift(read(stem).astype(np.float64), 700)
+                          .astype(np.float32))
+    assert np.array_equal(read(out / "Early aligned.wav"), audio.shift(read(early).astype(np.float64), 500)
+                          .astype(np.float32))
+
+
+def test_only_the_align_outputs_an_output_needs_are_aligned(tmp_path):
+    g = Graph()
+    node = add_align(g, add_input(g, "A", tone(tmp_path / "a.wav")), add_input(g, "Mix", tone(tmp_path / "mix.wav")))
+    g.add_source(add_input(g, "B", tone(tmp_path / "b.wav")), 0, node)
+    add_output(g, "Out", node, src_output=1)
+    assert [s.label for s in make_plan(g).steps] == [
+        "Loading mix.wav", "Loading b.wav", "Aligning B to Mix", "Writing Out.wav"]
+
+
+def test_an_align_outputs_separation_key_does_not_depend_on_its_other_inputs(tmp_path):
+    files = {name: noise(tmp_path / f"{name}.wav", seed) for seed, name in enumerate(("mix", "a", "b"))}
+
+    def key(with_a: bool) -> str:
+        g = Graph()
+        node = add_align(g, add_input(g, "A", files["a"]) if with_a else None, add_input(g, "Mix", files["mix"]))
+        g.add_source(add_input(g, "B", files["b"]), 0, node)
+        separate = g.add_node("mvsep", 500, 0)
+        g.connect(node, 1 if with_a else 0, separate.id, 0)
+        return build.separation_key(g, separate.id)
+
+    assert key(True) == key(False) is not None
+
+
+def test_subtract_takes_away_every_minus_each_aligned_on_its_own(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
+    drums, bass = noise(tmp_path / "drums.wav", 2), noise(tmp_path / "bass.wav", 3)
+    master = noise(tmp_path / "master.wav", 0, data=vocals + read(drums) + read(bass))
+    g = Graph()
+    node = add_subtract(g, add_input(g, "Master", master),
+                        add_input(g, "Drums", offset_copy(tmp_path / "late_drums.wav", drums, 700, invert=True)),
+                        match="off")
+    g.add_source(add_input(g, "Bass", offset_copy(tmp_path / "late_bass.wav", bass, 300)), 0, node)
+    g.set_value(node, "precision", "whole_sample")
+    for output in range(3):
+        add_output(g, "", node, src_output=output, y=100 * output)
+    assert list(build.output_names(g).values()) == ["Master − Drums − Bass", "Drums aligned", "Bass aligned"]
+    ok, labels, lines = run(make_plan(g), out)
+    assert ok and sum(label.startswith("Aligning") for _, label in labels) == 2  # once each
+    assert "Subtracting Drums + Bass from Master" in [label for _, label in labels]
+    assert (build.INFO, "Moved Drums earlier by 700 samples (15.873 ms).") in lines
+    assert (build.INFO, "Moved Bass earlier by 300 samples (6.803 ms).") in lines
+    result = read(out / "Master − Drums − Bass.wav")
+    assert np.allclose(result[:len(vocals)], vocals, atol=1e-6)
+    assert np.allclose(read(out / "Drums aligned.wav")[:len(vocals)], read(drums), atol=1e-6)
+    assert np.allclose(read(out / "Bass aligned.wav")[:len(vocals)], read(bass), atol=1e-6)
+
+
+def test_a_subtract_of_many_minuses_is_named_after_the_first_two(tmp_path):
+    g = Graph()
+    node = add_subtract(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None)
+    for name in ("A", "B", "C", "D"):
+        g.add_source(add_input(g, name, tone(tmp_path / f"{name}.wav")), 0, node)
+    add_output(g, "", node)
+    assert list(build.output_names(g).values()) == ["Song − A − B − 2 more"]
 
 
 def test_unconnected_invert_is_a_problem(tmp_path):

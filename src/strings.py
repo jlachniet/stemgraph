@@ -25,7 +25,9 @@ NODE_MATCH = "Match Level"
 PORT_AUDIO = "audio"
 PORT_REFERENCE = "reference"
 PORT_MINUS = "minus"
-PORT_SUBTRACTED = "subtracted"  # a Subtract's second output: what it took away (added to the first, the audio)
+# A Subtract's output beside each minus: what it took away for that minus (all of them added to the first output, the
+# audio, give back the audio input)
+PORT_SUBTRACTED = "subtracted"
 PORT_CENTER = "center"
 PORT_SIDE = "side"
 NAME_CAPTION = "Name:"
@@ -94,7 +96,7 @@ MVSEP_MODELS_UNAVAILABLE = "Couldn't load MVSEP's models."
 MODEL_REMOVED = "{name} (no longer offered)"
 MODEL_REMOVED_TIP = ("MVSEP no longer offers this model. A build can still use its result if it has been run before; "
                      "otherwise, choose another model.")
-ADD_INPUT = "Add input"  # the empty input below a Mix's connected ones
+ADD_INPUT = "Add input"  # the empty input below the connected ones of a growing input (a Mix's, an Align's audio)
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
 
@@ -389,7 +391,7 @@ STEP_MIX = "Mixing {sources}"
 STEP_GAIN = "Changing the level of {source} by {gain} dB"  # {gain} is signed: "+3", "−6"
 STEP_PAN = "Panning {source} {pan}"  # {pan} is PAN_LEFT or PAN_RIGHT
 STEP_ALIGN = "Aligning {source} to {reference}"
-STEP_SUBTRACT = "Subtracting {minus} from {source}"
+STEP_SUBTRACT = "Subtracting {minus} from {source}"  # {minus} names several as a Mix of them: "Vocals + Drums"
 STEP_MATCH = "Matching the level of {source} to {reference}"
 STEP_WRITE = "Writing {file}"
 STEP_SEND = "Preparing {source} for MVSEP ({model})"
@@ -405,7 +407,10 @@ PAN_LEFT = "{percent}% left"
 PAN_RIGHT = "{percent}% right"
 PAN_CENTER = "center"
 SOURCE_ALIGNED = "{source} aligned"  # an Align's output, as a source: "Vocals aligned"
-SOURCE_SUBTRACTED = "{source} − {minus}"  # a Subtract's output, as a source: "Song − Instrumental"
+# A Subtract's output, as a source, built up from its minuses: "Song − Vocals − Drums", and past MIX_NAMED_SOURCES of
+# them, "Song − Vocals − 3 more".
+SOURCE_SUBTRACTED = "{source} − {minus}"
+SUBTRACT_MORE = "{source} − {count} more"
 SOURCE_MATCHED = "{source} matched"  # a Match Level's output, as a source: "Vocals matched"
 # A Mix's output, as a source, built up from its sources: "Drums + Bass", and past MIX_NAMED_SOURCES of them,
 # "Drums + Bass + 4 more".

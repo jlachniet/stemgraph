@@ -412,8 +412,36 @@ def test_every_node_has_a_body_fitting_its_rows(view, key):
     node = graph.add_node(key, 0, 0)
     view.set_graph(graph, ViewState())
     item = view.scene().node_items[node.id]
-    rows = 1 + len(item.fields) + max(graph.input_count(node.id), len(node.output_labels()))
+    rows = 1 + len(item.fields) + max(graph.input_count(node.id), len(graph.output_labels(node.id)))
     assert item.rect == QRectF(0, 0, item.rect.width(), rows * GRID) and item.rect.width() > 0
+
+
+def test_align_audio_inputs_grow_each_with_an_output_beside_it(view):
+    graph = Graph()
+    ref, a, b = graph.add_node("input", 0, 0), graph.add_node("input", 0, 96), graph.add_node("input", 0, 192)
+    align = graph.add_node("align", 240, 0)
+    out = graph.add_node("output", 480, 0)
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    item = scene.node_items[align.id]
+    assert [port.is_open for port in item.inputs] == [False, True] and item.outputs == []
+    height = item.rect.height()
+    scene.connect_ports(scene.node_items[ref.id].outputs[0], item.inputs[0])
+    assert len(item.inputs) == 2 and item.outputs == []  # the reference has no output
+    scene.connect_ports(scene.node_items[a.id].outputs[0], item.inputs[1])
+    scene.connect_ports(scene.node_items[b.id].outputs[0], item.inputs[2])
+    assert [port.is_open for port in item.inputs] == [False, False, False, True]
+    assert len(item.outputs) == 2 and item.rect.height() == height + 2 * GRID
+    assert [port.y() for port in item.outputs] == [port.y() for port in item.inputs[1:3]]  # beside its input
+    scene.connect_ports(item.outputs[1], scene.node_items[out.id].inputs[0])
+    scene.wire_items[Connection(a.id, 0, align.id, 1)].setSelected(True)
+    scene.delete_selected()
+    assert len(item.inputs) == 3 and len(item.outputs) == 1
+    wire = scene.wire_items[Connection(align.id, 0, out.id, 0)]  # moved up with its input
+    assert wire.src is item.outputs[0] and item.outputs[0].y() == item.inputs[1].y()
+    scene.undo()
+    item = scene.node_items[align.id]
+    assert len(item.outputs) == 2 and scene.wire_items[Connection(align.id, 1, out.id, 0)].src is item.outputs[1]
 
 
 def test_mix_inputs_grow_and_shrink_with_its_wires(view):

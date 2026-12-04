@@ -16,12 +16,20 @@ class NodeType:
     # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown), a key of
     # TOGGLES (a checkbox), or a key of LEVELS or PANS (a slider with a number box).
     fields: tuple[str, ...] = ()
-    # Growing inputs, all named inputs[0]: one per connection, then an empty one below them for adding more.
+    # Whether the last of `inputs` grows: one per connection, then an empty one below them for adding more. The
+    # inputs before it are fixed.
     growing: bool = False
+    # The label of the output each connected growing input gets, on the input's row, after the fixed `outputs`.
+    per_input_output: str | None = None
     # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
     # `outputs` is then empty.
     dynamic_outputs: bool = False
     width: int = 8  # in grid cells
+
+    @property
+    def fixed_inputs(self) -> int:
+        """How many inputs come before the growing one: all of them if none grows."""
+        return len(self.inputs) - 1 if self.growing else len(self.inputs)
 
 
 # Dropdown fields: the values each may hold, in menu order, with their labels and hover text. The default is stored
@@ -177,8 +185,8 @@ OUTPUT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 NODE_TYPES = {
     "input": NodeType(strings.NODE_INPUT, (), (strings.PORT_AUDIO,), fields=("name", "file")),
     "align": NodeType(
-        strings.NODE_ALIGN, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,),
-        fields=("alignment", "drift", "precision", "polarity"),
+        strings.NODE_ALIGN, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (),
+        fields=("alignment", "drift", "precision", "polarity"), growing=True, per_input_output=strings.PORT_AUDIO,
     ),
     "split_mid_side": NodeType(
         strings.NODE_SPLIT_CENTER_SIDE, (strings.PORT_AUDIO,), (strings.PORT_CENTER, strings.PORT_SIDE),
@@ -187,8 +195,9 @@ NODE_TYPES = {
     "invert": NodeType(strings.NODE_INVERT, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("channels",)),
     "mix": NodeType(strings.NODE_MIX, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), growing=True),
     "subtract": NodeType(
-        strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO, strings.PORT_SUBTRACTED),
-        fields=("align", "alignment", "drift", "precision", "match"),
+        strings.NODE_SUBTRACT, (strings.PORT_AUDIO, strings.PORT_MINUS), (strings.PORT_AUDIO,),
+        fields=("align", "alignment", "drift", "precision", "match"), growing=True,
+        per_input_output=strings.PORT_SUBTRACTED,
     ),
     "match": NodeType(strings.NODE_MATCH, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,)),
     "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",)),
@@ -218,12 +227,6 @@ class Node:
     @property
     def type(self) -> NodeType:
         return NODE_TYPES[self.type_key]
-
-    def output_labels(self) -> tuple[str, ...]:
-        """The names of the node's outputs, top to bottom."""
-        if self.type.dynamic_outputs:
-            return tuple(label for _, label in self.outputs)
-        return self.type.outputs
 
     def choice(self, name: str) -> str:
         """The value of a dropdown field in effect, with AUTO resolved to the choice it currently stands for."""
@@ -349,25 +352,70 @@ class Graph:
             self._close_gaps(dst)
 
     def input_count(self, node_id: int) -> int:
-        """How many inputs a node has: its type's, or for growing inputs, one per connection and an empty one for
-        adding more."""
+        """How many inputs a node has: its type's, or with a growing input, the fixed ones, one per connection to
+        the growing one and an empty one for adding more."""
         node = self.nodes[node_id]
         if node.type.growing:
-            return len(self.sources(node_id)) + 1
+            return node.type.fixed_inputs + len(self._growing_sources(node_id)) + 1
         return len(node.type.inputs)
+
+    def output_labels(self, node_id: int) -> tuple[str, ...]:
+        """The names of a node's outputs, by index: its dynamic outputs, or its type's fixed outputs, then one for
+        each connected growing input (see NodeType.per_input_output)."""
+        node = self.nodes[node_id]
+        if node.type.dynamic_outputs:
+            return tuple(label for _, label in node.outputs)
+        if node.type.per_input_output is None:
+            return node.type.outputs
+        return node.type.outputs + (node.type.per_input_output,) * len(self._growing_sources(node_id))
+
+    def output_input(self, node_id: int, output: int) -> int | None:
+        """The input a per-input output comes from, or None for any other output."""
+        node_type = self.nodes[node_id].type
+        if node_type.per_input_output is None or output < len(node_type.outputs):
+            return None
+        return node_type.fixed_inputs + output - len(node_type.outputs)
+
+    def output_row(self, node_id: int, output: int) -> int:
+        """The port row an output sits on: a per-input output beside its input, others from the top."""
+        found = self.output_input(node_id, output)
+        return output if found is None else found
 
     def sources(self, node_id: int) -> list[Connection]:
         """The connections into a node, by input."""
         return sorted((c for c in self.connections if c.dst == node_id), key=lambda c: c.dst_input)
 
+    def _growing_sources(self, node_id: int) -> list[Connection]:
+        """The connections into a node's growing inputs, by input."""
+        fixed = self.nodes[node_id].type.fixed_inputs
+        return [c for c in self.sources(node_id) if c.dst_input >= fixed]
+
     def _close_gaps(self, node_id: int) -> None:
-        """Renumber a growing node's connections to inputs 0, 1, 2, … in order."""
+        """Renumber a growing node's connections to its growing inputs in order, from the first growing input.
+        Wires from per-input outputs move with their inputs; those from an output whose input is gone are removed,
+        closing the gaps that leaves downstream in turn."""
         node = self.nodes.get(node_id)
         if node is None or not node.type.growing:
             return
-        sources = self.sources(node_id)
+        fixed = node.type.fixed_inputs
+        sources = self._growing_sources(node_id)
+        moved = {c.dst_input: fixed + i for i, c in enumerate(sources)}  # old input -> new
         self.connections -= set(sources)
-        self.connections |= {Connection(c.src, c.src_output, node_id, i) for i, c in enumerate(sources)}
+        self.connections |= {Connection(c.src, c.src_output, node_id, moved[c.dst_input]) for c in sources}
+        if node.type.per_input_output is None:
+            return
+        first = len(node.type.outputs)  # the first per-input output
+        wires = [c for c in self.connections if c.src == node_id and c.src_output >= first]
+        self.connections -= set(wires)
+        cut = set()
+        for c in wires:
+            new_input = moved.get(fixed + c.src_output - first)
+            if new_input is None:
+                cut.add(c.dst)
+            else:
+                self.connections.add(Connection(node_id, first + new_input - fixed, c.dst, c.dst_input))
+        for dst in cut:
+            self._close_gaps(dst)
 
     def remove_node(self, node_id: int) -> None:
         del self.nodes[node_id]
@@ -380,7 +428,7 @@ class Graph:
         """Whether `connect` would allow this connection: both ports exist and it wouldn't make a loop."""
         if src == dst or src not in self.nodes or dst not in self.nodes:
             return False
-        if not 0 <= src_output < len(self.nodes[src].output_labels()):
+        if not 0 <= src_output < len(self.output_labels(src)):
             return False
         if not 0 <= dst_input < self.input_count(dst):
             return False
@@ -512,10 +560,37 @@ class Graph:
 FRAGMENT_FORMAT = "stemgraph-nodes"
 
 
-def in_order(connections) -> list[Connection]:
-    """Connections in the order to connect them: by destination input, since a growing node's input only exists
-    once the inputs above it are connected."""
-    return sorted(connections, key=lambda c: (c.dst, c.dst_input, c.src, c.src_output))
+def in_order(connections) -> list:
+    """Connections, or (src, src_output, dst, dst_input) sequences, in the order to connect them: those into a node
+    before those out of it, since a per-input output only exists once its input is connected; then by destination
+    input, since a growing node's input only exists once the inputs above it are connected. Raises ValueError if
+    they make a loop."""
+    connections = list(connections)
+
+    def ends(c) -> tuple:
+        return (c.src, c.src_output, c.dst, c.dst_input) if isinstance(c, Connection) else tuple(c)
+
+    after: dict[int, set[int]] = {}  # node -> nodes it feeds
+    nodes = set()
+    for src, _, dst, _ in map(ends, connections):
+        after.setdefault(src, set()).add(dst)
+        nodes.update((src, dst))
+    feeding = {node: 0 for node in nodes}  # how many nodes feed each node, of those not yet ranked
+    for dsts in after.values():
+        for dst in dsts:
+            feeding[dst] += 1
+    rank: dict[int, int] = {}
+    ready = sorted(node for node, count in feeding.items() if not count)
+    while ready:
+        node = ready.pop(0)
+        rank[node] = len(rank)
+        for dst in sorted(after.get(node, ())):
+            feeding[dst] -= 1
+            if not feeding[dst]:
+                ready.append(dst)
+    if len(rank) != len(nodes):
+        raise ValueError("the connections make a loop")
+    return sorted(connections, key=lambda c: (rank[ends(c)[2]], ends(c)[3], ends(c)[0], ends(c)[1]))
 
 
 def parse_outputs(data) -> list[tuple[str, str]]:
@@ -548,7 +623,7 @@ def load_fragment(data) -> Graph | None:
         entries = data["connections"]
         if any(len(entry) != 4 for entry in entries):
             return None
-        for entry in sorted(entries, key=lambda e: (e[2], e[3], e[0], e[1])):
+        for entry in in_order(entries):
             if piece.connect(*entry) is None:
                 return None
     except (AttributeError, KeyError, TypeError, ValueError):

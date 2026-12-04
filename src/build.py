@@ -169,24 +169,33 @@ def input_name(node: Node) -> str:
     return Path(file).stem if file else strings.NODE_INPUT
 
 
+def _output_inputs(graph: Graph, node_id: int, output: int) -> list[int]:
+    """The inputs a node's output depends on, by index: for a per-input output, the node's first input (an Align's
+    reference, a Subtract's audio) and its own input; otherwise all of them, a growing node's empty one included."""
+    own = graph.output_input(node_id, output)
+    if own is not None:
+        return [0, own]
+    return list(range(graph.input_count(node_id)))
+
+
 def _source_name(graph: Graph, feeds: dict, node_id: int, output: int) -> str:
     """A name for what comes out of a node's output: "Song" for an Input, "Song center" for a split of it."""
     node = graph.nodes[node_id]
     if node.type_key == "input":
         return input_name(node)
     sources = []
-    for index in range(graph.input_count(node_id)):
+    for index in _output_inputs(graph, node_id, output):
         source = feeds.get((node_id, index))
         if source:
             sources.append(_source_name(graph, feeds, *source))
-        elif not node.type.growing:  # a growing node's empty input isn't a source
+        elif index < node.type.fixed_inputs:  # a growing node's empty input isn't a source
             sources.append(node.type.title)
-    return _derived_name(node, output, sources)
+    return _derived_name(graph, node, output, sources)
 
 
-def _derived_name(node: Node, output: int, sources: list[str]) -> str:
-    """What comes out of a processing node's output, named after what feeds its inputs: "Song center",
-    "Song inverted", "Song − Instrumental"."""
+def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> str:
+    """What comes out of a processing node's output, named after what feeds the inputs it depends on (see
+    _output_inputs): "Song center", "Song inverted", "Song − Instrumental"."""
     if node.type_key == "invert":
         return strings.SOURCE_INVERTED.format(source=sources[0])
     if node.type_key == "gain":
@@ -198,14 +207,27 @@ def _derived_name(node: Node, output: int, sources: list[str]) -> str:
     if node.type_key == "mix":
         return _mix_name(node, sources)
     if node.type_key == "subtract":
-        if output == 1:  # what was subtracted: the minus input, aligned and its level matched unless told not to
+        if output >= 1:  # what was subtracted: a minus input, aligned and its level matched unless told not to
             if node.is_on("align"):
                 return strings.SOURCE_ALIGNED.format(source=sources[1])
             return strings.SOURCE_MATCHED.format(source=sources[1]) if node.is_on("match") else sources[1]
-        return strings.SOURCE_SUBTRACTED.format(source=sources[0], minus=sources[1])
+        return _subtract_name(node, sources)
     if node.type_key == "match":
         return strings.SOURCE_MATCHED.format(source=sources[1])  # (sources[0] is the reference)
-    return strings.SOURCE_OUTPUT.format(source=sources[0], port=node.output_labels()[output])
+    return strings.SOURCE_OUTPUT.format(source=sources[0], port=graph.output_labels(node.id)[output])
+
+
+def _subtract_name(node: Node, sources: list[str]) -> str:
+    """A Subtract's result named after its audio and minuses: "Song − Vocals − Drums", or past MIX_NAMED_SOURCES
+    minuses, "Song − Vocals − 3 more". A minus with nothing connected is named "Subtract"."""
+    minuses = sources[1:] or [node.type.title]
+    named = minuses if len(minuses) <= MIX_NAMED_SOURCES else minuses[:MIX_NAMED_SOURCES - 1]
+    name = sources[0]
+    for minus in named:
+        name = strings.SOURCE_SUBTRACTED.format(source=name, minus=minus)
+    if len(named) < len(minuses):
+        name = strings.SUBTRACT_MORE.format(source=name, count=len(minuses) - len(named))
+    return name
 
 
 def signed_db(db: float) -> str:
@@ -224,8 +246,11 @@ def pan_words(percent: int) -> str:
 def _mix_name(node: Node, sources: list[str]) -> str:
     """A Mix named after its sources: "Drums + Bass", or past MIX_NAMED_SOURCES of them, "Drums + Bass + 4 more".
     "Mix" if nothing is connected."""
-    if not sources:
-        return node.type.title
+    return _joined(sources) if sources else node.type.title
+
+
+def _joined(sources: list[str]) -> str:
+    """Names joined as a Mix of them is named: "Drums + Bass", "Drums + Bass + 4 more"."""
     named = sources if len(sources) <= MIX_NAMED_SOURCES else sources[:MIX_NAMED_SOURCES - 1]
     name = named[0]
     for source in named[1:]:
@@ -241,8 +266,14 @@ def _describe(graph: Graph, node_id: int, output: int) -> str:
     node = graph.nodes[node_id]
     if node.type_key == "input":
         return input_name(node)
-    sources = [_describe(graph, c.src, c.src_output) for c in graph.sources(node_id)]
-    return _derived_name(node, output, sources)
+    return _derived_name(graph, node, output, [_describe(graph, *source) for source in _feeds(graph, node_id, output)])
+
+
+def _feeds(graph: Graph, node_id: int, output: int) -> list[tuple[int, int]]:
+    """What feeds the inputs a node's output depends on (see _output_inputs), as (node id, output), for those that
+    are connected."""
+    feeds = {c.dst_input: (c.src, c.src_output) for c in graph.sources(node_id)}
+    return [feeds[index] for index in _output_inputs(graph, node_id, output) if index in feeds]
 
 
 def output_names(graph: Graph) -> dict[int, str]:
@@ -311,11 +342,7 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
 
     # Nodes with an input left unconnected.
     for node in sorted((graph.nodes[i] for i in needed), key=lambda n: n.id):
-        if node.type.growing:  # its empty input is meant to be empty, but it needs something
-            if not graph.sources(node.id):
-                problems.append(strings.NODE_NOTHING_CONNECTED.format(node=node.type.title))
-            continue
-        for index in range(len(node.type.inputs)):
+        for index in range(node.type.fixed_inputs):
             if (node.id, index) not in feeds:
                 if node.type_key == "output":
                     problems.append(strings.OUTPUT_NOT_CONNECTED.format(output=names[node.id].strip()))
@@ -324,6 +351,13 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
                         node=node.type.title, port=node.type.inputs[index]))
                 else:
                     problems.append(strings.NODE_NOT_CONNECTED.format(node=node.type.title))
+        # A growing input's empty one is meant to be empty, but it needs something.
+        if node.type.growing and (node.id, node.type.fixed_inputs) not in feeds:
+            if node.type.fixed_inputs:
+                problems.append(strings.NODE_INPUT_NOT_CONNECTED.format(node=node.type.title,
+                                                                        port=node.type.inputs[-1]))
+            else:
+                problems.append(strings.NODE_NOTHING_CONNECTED.format(node=node.type.title))
 
     # Input files.
     file_info: dict[str, tuple[str, int, int, int]] = {}  # file key -> (path, rate, channels, frames)
@@ -432,8 +466,12 @@ class _Recipes:
             return found
         if node.type_key == "mvsep":
             return {"separation": self.key(node_id), "output": node.outputs[output][0]}
-        sources = [self.recipe(c.src, c.src_output) for c in self.graph.sources(node_id)]
+        sources = [self.recipe(*source) for source in _feeds(self.graph, node_id, output)]
         values = {name: node.choice(name) for name in node.type.fields if name != "name"}
+        if self.graph.output_input(node_id, output) is not None:
+            # Every per-input output is made alike, wherever it is: give it the index the first one has, so that
+            # removing another input, which moves it up, doesn't change what depends on it.
+            output = len(node.type.outputs)
         return {"type": node.type_key, "output": output, "values": values, "sources": sources}
 
     def key(self, node_id: int) -> str:
@@ -461,7 +499,7 @@ class _Recipes:
         if node.type_key == "input":
             _, file_rate, _, frames = self._input(node)
             return audio.resampled_length(frames, file_rate, self.rate)
-        return max((self.frames(c.src, c.src_output) for c in self.graph.sources(node_id)), default=0)
+        return max((self.frames(*source) for source in _feeds(self.graph, node_id, output)), default=0)
 
 
 def separation_key(graph: Graph, node_id: int) -> str | None:
@@ -565,7 +603,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
     ordered so that separations start as early as they can (see _prioritised)."""
     steps: list[Step] = []
     done: set = set()  # store keys some step already produces
-    subtracted: dict[int, tuple] = {}  # by Subtract node id, the store key of what it subtracted
+    subtracted: dict[tuple, tuple] = {}  # by (Subtract node id, minus input), the store key of what it subtracts
     sent: set[str] = set()  # separation keys some step sends or picks up
     collects: dict[int, tuple[Step, list]] = {}  # by Separate node id, its Collect step and the outputs it loads
     rate = RATES[graph.setting("rate")]
@@ -661,14 +699,15 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 steps.append(Step(strings.STEP_PAN.format(source=name, pan=pan_words(percent)),
                                   _pan(source, key, name, percent / PAN_RANGE), uses=(source,), makes=(key,)))
             return key
-        if node.type_key == "align":
-            key = ("node", node_id, 0)
+        if node.type_key == "align":  # each output is the audio input on its row, aligned to the reference
+            key = ("node", node_id, output)
             if key not in done:
+                index = graph.output_input(node_id, output)
                 reference = require(*feeds[(node_id, 0)])
-                source = require(*feeds[(node_id, 1)])
+                source = require(*feeds[(node_id, index)])
                 done.add(key)
                 reference_name = describe(*feeds[(node_id, 0)])
-                name = describe(*feeds[(node_id, 1)])
+                name = describe(*feeds[(node_id, index)])
                 add_align(source, reference, key, name, reference_name, node, match=node.choice("polarity") != KEEP)
             return key
         if node.type_key == "match":
@@ -680,28 +719,22 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 add_match(source, reference, key, describe(*feeds[(node_id, 1)]), describe(*feeds[(node_id, 0)]))
             return key
         if node.type_key == "subtract":
+            # The outputs after the first are what was subtracted, one beside each minus, so that adding them all to
+            # the first gives back the audio.
+            if output >= 1:
+                return require_minus(node, graph.output_input(node_id, output))
             key = ("node", node_id, 0)
             if key not in done:
                 source = require(*feeds[(node_id, 0)])
-                minus = require(*feeds[(node_id, 1)])
+                indices = [c.dst_input for c in graph.sources(node_id) if c.dst_input >= node.type.fixed_inputs]
+                minuses = tuple(require_minus(node, index) for index in indices)
                 done.add(key)
                 name = describe(*feeds[(node_id, 0)])
-                minus_name = describe(*feeds[(node_id, 1)])
-                if node.is_on("align"):
-                    # Subtracting an inverted copy would add it, so polarity is always matched.
-                    aligned = ("aligned", node_id)
-                    add_align(minus, source, aligned, minus_name, name, node, match=True)
-                    minus = aligned
-                if node.is_on("match"):
-                    matched = ("matched", node_id)
-                    add_match(minus, source, matched, minus_name, name)
-                    minus = matched
-                subtracted[node_id] = minus
+                minus_name = _joined([describe(*feeds[(node_id, index)]) for index in indices])
                 steps.append(Step(strings.STEP_SUBTRACT.format(source=name, minus=minus_name),
-                                  _subtract(source, minus, key, name, minus_name), uses=(source, minus),
+                                  _subtract(source, minuses, key, name, minus_name), uses=(source, *minuses),
                                   makes=(key,)))
-            # The second output is what was subtracted, so that adding it to the first gives back the audio.
-            return key if output == 0 else subtracted[node_id]
+            return key
         if node.type_key == "mix":
             key = ("node", node_id, 0)
             if key not in done:
@@ -715,6 +748,26 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         if node.type_key == "mvsep":
             return require_separation(node, output)
         raise ValueError(f"can't compute a {node.type.title} node")
+
+    def require_minus(node: Node, index: int) -> tuple:
+        """What a Subtract takes away for the minus on input `index`: the minus, aligned to the audio and its level
+        matched to it unless the node says not to, each minus on its own. Returns its store key."""
+        if (node.id, index) not in subtracted:
+            source = require(*feeds[(node.id, 0)])
+            minus = require(*feeds[(node.id, index)])
+            name = describe(*feeds[(node.id, 0)])
+            minus_name = describe(*feeds[(node.id, index)])
+            if node.is_on("align"):
+                # Subtracting an inverted copy would add it, so polarity is always matched.
+                aligned = ("aligned", node.id, index)
+                add_align(minus, source, aligned, minus_name, name, node, match=True)
+                minus = aligned
+            if node.is_on("match"):
+                matched = ("matched", node.id, index)
+                add_match(minus, source, matched, minus_name, name)
+                minus = matched
+            subtracted[(node.id, index)] = minus
+        return subtracted[(node.id, index)]
 
     def require_separation(node: Node, output: int) -> tuple:
         """A Separate node's output: sent to MVSEP (once for all nodes separating the same audio the same way) by
@@ -903,10 +956,11 @@ def _mix(tracks: tuple, key: tuple, name: str):
     return action
 
 
-def _subtract(source: tuple, minus: tuple, key: tuple, name: str, minus_name: str):
+def _subtract(source: tuple, minuses: tuple, key: tuple, name: str, minus_name: str):
     def action(ctx: Context) -> list:
         try:
-            ctx.store[key] = audio.mix([ctx.store[source], ctx.store[minus]], [False, True])
+            tracks = [ctx.store[source], *(ctx.store[minus] for minus in minuses)]
+            ctx.store[key] = audio.mix(tracks, [False] + [True] * len(minuses))
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_SUBTRACT.format(source=name, minus=minus_name)) from None
         return []
