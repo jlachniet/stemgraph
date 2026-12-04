@@ -289,7 +289,7 @@ MIX_ADDED = "{mix} + {source}"
 MIX_MORE = "{mix} + {count} more"
 
 LOG_MONO = "{file} is mono; using it on both channels."
-LOG_DRIFT_SLOW = "Correcting clock drift exhaustively may take several minutes."
+LOG_SLOW = "This step may take several minutes."  # logged as a step known to be slow starts
 LOG_DRIFT_UNSURE = ("Couldn't measure the clock drift of {source} against {reference}, so it was aligned without "
                     "correcting drift.")
 LOG_PEAK = "{file} peaks at +{db:.1f} dBFS."

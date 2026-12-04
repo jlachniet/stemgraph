@@ -311,8 +311,10 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         phat = node.choice("alignment") != CROSS_CORRELATION
         mode = node.choice("drift")
         subsample = mode != NO_DRIFT or node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden then)
-        # The exhaustive search finds the best speed there is, which can take minutes on a long song.
-        notes = ((WARNING, strings.LOG_DRIFT_SLOW),) if mode == EXHAUSTIVE else ()
+        # Steps that can take over a minute on a song of a few minutes: the exhaustive drift search, and GCC-PHAT's
+        # sub-sample search over the whole file.
+        slow = mode == EXHAUSTIVE or (mode == NO_DRIFT and phat and subsample)
+        notes = ((WARNING, strings.LOG_SLOW),) if slow else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
                                  quality),

@@ -237,17 +237,27 @@ def set_drift(g: Graph, node: int, drift: str) -> None:
     g.set_value(node, "drift", drift)
 
 
-def test_exhaustive_clock_drift_warns_that_it_may_take_minutes_as_the_step_starts(tmp_path):
+@pytest.mark.parametrize("drift, alignment, precision, slow", [
+    ("exhaustive", "gcc_phat", "", True),
+    ("exhaustive", "cross_correlation", "", True),
+    ("", "gcc_phat", "", False),  # Fast
+    ("off", "gcc_phat", "", True),  # None: GCC-PHAT's sub-sample search
+    ("off", "gcc_phat", "whole_sample", False),
+    ("off", "cross_correlation", "", False),
+])
+def test_slow_alignments_warn_that_they_may_take_minutes_as_the_step_starts(tmp_path, drift, alignment, precision,
+                                                                            slow):
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
-    stem = add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100)
-    add_output(g, "Slow", add_align(g, song, stem, drift="exhaustive"), y=0)
-    add_output(g, "Fast", add_align(g, stem, song, drift=""), y=100)
-    add_output(g, "None", add_align(g, song, song), y=200)
-    notes = {step.label: step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")}
-    assert notes == {"Aligning Song to Stem": ((build.WARNING, strings.LOG_DRIFT_SLOW),),
-                     "Aligning Stem to Song": (), "Aligning Song to Song": ()}
+    node = add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100), song)
+    for name, value in (("alignment", alignment), ("drift", drift), ("precision", precision)):
+        g.set_value(node, name, value)
+    add_output(g, "Out", node)
+    notes = [step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")]
+    assert notes == [((build.WARNING, strings.LOG_SLOW),) if slow else ()]
 
+
+def test_a_steps_notes_are_logged_as_it_starts(tmp_path):
     logged = []
     plan = build.Plan([build.Step("Aligning", lambda ctx: [(build.INFO, "after")],
                                   notes=((build.WARNING, "before"),))], [], 44100)
