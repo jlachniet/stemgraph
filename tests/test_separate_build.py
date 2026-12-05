@@ -3,6 +3,7 @@ a stand-in for MVSEP."""
 
 import itertools
 import os
+import shutil
 import threading
 import time
 
@@ -19,7 +20,7 @@ import mvsep
 import strings
 from build import BuildProblems, make_plan
 from graph import Graph
-from separations import Separation, SeparationCache, SeparationStore, now
+from separations import Separation, SeparationStore, now
 
 
 @pytest.fixture(autouse=True)
@@ -144,7 +145,7 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def cache(tmp_path):
-    return SeparationCache(SeparationStore(str(tmp_path / "store")))
+    return SeparationStore(str(tmp_path / "store"))
 
 
 # --- Graphs ---
@@ -534,7 +535,7 @@ def test_a_build_sends_waits_for_and_saves_a_separation(tmp_path, models, cache,
     # It's saved: the next build uses it, and pays nothing.
     key = plan.separations[separate]
     assert cache.get(key).outputs == {"vocals": "Vocals", "other": "Other"}
-    assert cache.store.pending(key) is None
+    assert cache.pending(key) is None
     again = make_plan(g, models, cache, has_key=False)
     assert again.paid == []
     ok, labels, lines = run(again, tmp_path / "out", fake)
@@ -624,7 +625,7 @@ def test_a_failed_separation_fails_the_build(tmp_path, models, cache, fake):
     assert not ok
     assert lines[-1] == (build.ERROR, strings.SEPARATION_FAILED.format(source="Song", reason="The model crashed"))
     assert os.listdir(tmp_path / "out") == []
-    assert cache.store.pending(plan.separations[separate]) is None  # it may be tried again
+    assert cache.pending(plan.separations[separate]) is None  # it may be tried again
 
 
 def test_cancelling_an_upload_sends_nothing(tmp_path, models, cache, fake):
@@ -637,7 +638,7 @@ def test_cancelling_an_upload_sends_nothing(tmp_path, models, cache, fake):
     assert not ok
     assert (build.INFO, strings.LOG_CANCELLED) in lines
     assert fake.created == 0
-    assert cache.store.pending(plan.separations[separate]) is None
+    assert cache.pending(plan.separations[separate]) is None
 
 
 def test_a_separation_cancelled_while_mvsep_works_is_picked_up_by_the_next_build(tmp_path, models, cache, fake):
@@ -656,7 +657,7 @@ def test_a_separation_cancelled_while_mvsep_works_is_picked_up_by_the_next_build
     assert not ok
     assert (build.INFO, strings.LOG_SEPARATION_LEFT_RUNNING.format(source="Song")) in lines
     key = plan.separations[separate]
-    assert cache.store.pending(key) == "job1"
+    assert cache.pending(key) == "job1"
 
     fake.jobs["job1"]["polls"] = 0
     again = make_plan(g, models, cache, has_key=False)  # nothing new to pay for
@@ -665,7 +666,7 @@ def test_a_separation_cancelled_while_mvsep_works_is_picked_up_by_the_next_build
     assert ok, lines
     assert strings.STEP_RESUME.format(source="Song") in labels
     assert fake.created == 1
-    assert cache.store.pending(key) is None
+    assert cache.pending(key) is None
 
 
 def test_a_separation_whose_reply_was_lost_is_found_in_the_history(tmp_path, models, cache, fake):
@@ -737,7 +738,7 @@ def test_after_a_build_a_node_has_the_outputs_mvsep_really_returned(qapp, tmp_pa
         add_output(g, "Vocals", separate, 0)
         w.view.set_graph(g, w.view.view_state())
         graph = w.view.scene().graph
-        plan = make_plan(graph, models, w.separations, True)
+        plan = make_plan(graph, models, w.store, True)
         os.makedirs(tmp_path / "out")
         ok, _, lines = run(plan, tmp_path / "out", fake)
         assert ok, lines
@@ -750,7 +751,7 @@ def test_after_a_build_a_node_has_the_outputs_mvsep_really_returned(qapp, tmp_pa
         model = models.model("40")
         chosen = {name: node.values.get(name, "") for name in build.SEPARATE_OPTIONS}
         assert models.outputs(model, chosen) == list(node.outputs)
-        assert make_plan(graph, models, w.separations, True).paid == []  # and it builds from the saved result
+        assert make_plan(graph, models, w.store, True).paid == []  # and it builds from the saved result
         restarted = catalog.Catalog()
         restarted.load_saved(str(tmp_path / "no catalog.json"), str(tmp_path / "outputs.json"))
         assert restarted.returned == models.returned
@@ -764,55 +765,115 @@ def test_after_a_build_a_node_has_the_outputs_mvsep_really_returned(qapp, tmp_pa
 
 # --- Helpers that need the graph ---
 
-def save_separation(cache: SeparationCache, g: Graph, node_id: int, model: str = "40") -> Separation:
+def save_separation(cache: SeparationStore, g: Graph, node_id: int, model: str = "40") -> Separation:
     """Put a separation of the node's audio in the per-user store, as an earlier build would have."""
     key = build.separation_key(g, node_id)
     source = g.nodes[next(c.src for c in g.connections if c.dst == node_id)]
     data, rate = soundfile.read(source.values["file"], dtype="float32")
-    folder = cache.store.begin(key)
+    folder = cache.begin(key)
     for output, scale in STEMS.items():
         soundfile.write(os.path.join(folder, f"{output}.wav"), data * scale, rate, subtype="FLOAT")
     separation = Separation(key, model, "Old model", {}, "oldjob", now(), {"vocals": "Vocals", "other": "Other"})
-    cache.store.finish(folder, separation)
-    return separation
+    return cache.finish_download(folder, separation)[0]
 
 
-def test_a_project_builds_from_its_saved_separation_after_mvsep_removes_the_model(tmp_path, models, cache, fake):
+def test_a_later_build_from_the_saved_separation_gets_exactly_the_same_audio(tmp_path, models, cache, fake):
+    """Even after MVSEP stops offering the model: what was paid for stays usable. A build reads the stored stems
+    whether it just downloaded them or they were saved long ago, so the two builds write the same files."""
     import json
-    import shutil
     from pathlib import Path
 
     import catalog
-    from project import ViewState, load, save
 
-    # Build once, keep the separation in the project file, then lose the per-user copy.
     g, _, separate = song_graph(tmp_path, models)
-    plan = make_plan(g, models, cache, True)
-    os.makedirs(tmp_path / "out")
-    ok, _, lines = run(plan, tmp_path / "out", fake)
+    first = tmp_path / "first"
+    os.makedirs(first)
+    ok, _, lines = run(make_plan(g, models, cache, True), first, fake)
     assert ok, lines
-    cache.use(separate, plan.separations[separate])
-    path = str(tmp_path / "song.sgp")
-    save(g, ViewState(), path, cache)
-    shutil.rmtree(cache.store.folder)
 
-    # MVSEP no longer offers the model.
+    # MVSEP no longer offers the model, and stemgraph has restarted.
     data = json.loads((Path(__file__).parent / "fixtures" / "mvsep_algorithms.json").read_text(encoding="utf-8"))
     without = catalog.Catalog()
     without.set_data([entry for entry in data if str(entry.get("render_id")) != "40"])
     assert without.model("40") is None and without.models
-
-    loaded, _, index, _ = load(path)
-    reopened = SeparationCache(SeparationStore(str(tmp_path / "new store")), path, index)
-    again = make_plan(loaded, without, reopened, has_key=False)  # no key needed: nothing to pay for
+    again = make_plan(g, without, SeparationStore(cache.folder), has_key=False)  # no key needed: nothing to pay
     assert again.paid == []
-    ok, labels, lines = run(again, tmp_path / "out", fake)
+    second = tmp_path / "second"
+    os.makedirs(second)
+    ok, labels, lines = run(again, second, fake)
     assert ok, lines
     assert strings.STEP_CACHED.format(source="Song") in labels
     assert fake.created == 1  # only the first build sent anything
+    for name in ("Vocals.wav", "Other.wav"):
+        assert (first / name).read_bytes() == (second / name).read_bytes()
     source = soundfile.read(tmp_path / "song.wav", dtype="float32")[0]
-    vocals = soundfile.read(tmp_path / "out" / "Vocals.wav", dtype="float32")[0]
-    np.testing.assert_allclose(vocals, source * 0.25, atol=1e-7)
+    vocals = soundfile.read(second / "Vocals.wav", dtype="float32")[0]
+    np.testing.assert_allclose(vocals, source * 0.25, atol=0.125 / 2**23)  # within half a 24-bit step of its peak
+
+
+def test_a_separation_is_kept_as_flac_and_the_size_limit_is_kept(tmp_path, models, fake):
+    trash_folder = tmp_path / "bin"
+    os.makedirs(trash_folder)
+    moved = []
+
+    def trash(path, size):
+        moved.append(os.path.basename(path))
+        os.rename(path, trash_folder / os.path.basename(path))
+        return True
+
+    store = SeparationStore(str(tmp_path / "store"), trash, limit=1)  # nothing fits, but what's in use stays
+    old = SeparationStore(store.folder)
+    earlier = Graph()  # a separation made before, of other audio, which this build doesn't use
+    key = save_separation(old, earlier, add_separate(earlier, models, add_input(
+        earlier, tone(tmp_path / "other.wav", seed=5), "Other song")))
+    g, _, separate = song_graph(tmp_path, models)
+    fake.charge = 7
+    plan = make_plan(g, models, store, True)
+    os.makedirs(tmp_path / "out")
+    ok, _, lines = run(plan, tmp_path / "out", fake)
+    assert ok, lines
+    made = plan.separations[separate]
+    assert sorted(os.listdir(os.path.join(store.folder, made))) == ["manifest.json", "other.flac", "vocals.flac"]
+    assert store.get(made).credits == 7
+    assert moved == [key.key]  # the one not used since stemgraph started
+    assert store.evicted(key.key)["job"] == "oldjob"
+    assert any(kind == build.INFO and text.startswith("Moved the saved MVSEP result") for kind, text in lines)
+
+
+def test_an_evicted_separation_is_downloaded_again_free_if_mvsep_still_has_it(tmp_path, models, fake):
+    store = SeparationStore(str(tmp_path / "store"), lambda path, size: shutil.rmtree(path) or True, limit=1)
+    g, _, separate = song_graph(tmp_path, models)
+    os.makedirs(tmp_path / "out")
+    assert run(make_plan(g, models, store, True), tmp_path / "out", fake)[0]
+    key = next(iter(store.protected))
+    store.protected.clear()  # stemgraph restarted
+    store.enforce()
+    assert store.get(key) is None and store.evicted(key)["job"] == "job1"
+
+    plan = make_plan(g, models, store, True)
+    assert [(job.credits, job.resumed) for job in plan.paid] == [(0, True)]
+    ok, _, lines = run(plan, tmp_path / "out", fake)
+    assert ok, lines
+    assert fake.created == 1 and store.get(key) and store.evicted(key) is None
+
+
+def test_an_evicted_separation_mvsep_no_longer_has_is_paid_for_again_once_confirmed(tmp_path, models, fake):
+    store = SeparationStore(str(tmp_path / "store"), lambda path, size: shutil.rmtree(path) or True, limit=1)
+    g, _, separate = song_graph(tmp_path, models)
+    os.makedirs(tmp_path / "out")
+    assert run(make_plan(g, models, store, True), tmp_path / "out", fake)[0]
+    key = next(iter(store.protected))
+    store.protected.clear()
+    store.enforce()
+    fake.jobs.clear()  # MVSEP has deleted it
+
+    ok, _, lines = run(make_plan(g, models, store, True), tmp_path / "out", fake)
+    assert not ok
+    date = store.evicted(key)["date"][:10]
+    assert (build.ERROR, strings.SEPARATION_EVICTED_GONE.format(source="Song", date=date)) in lines
+    plan = make_plan(g, models, store, True)  # the next build pays, and says where the old result went
+    assert [job.credits > 0 for job in plan.paid] == [True] and plan.paid[0].evicted
+    assert run(plan, tmp_path / "out", fake)[0] and store.get(key)
 
 
 # --- Outputs left out of the build ---

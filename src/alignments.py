@@ -1,18 +1,23 @@
-"""Alignments found by builds, kept in the project file so that a build doesn't search for one again. No Qt.
+"""Alignments found by builds, kept on this computer so that a build doesn't search for one again. No Qt.
 
 Only what an alignment found is kept, never the aligned audio: the speed, lag and polarity that take the source to
 the reference, which the build applies again in a moment (see build._align). An alignment is found by its key: a
 hash of everything that decides it (see build.alignment_key), so it's used again whatever node asks for it.
 
-The project keeps, for each Align or Subtract input, the alignment its latest build used.
+They're kept in one file in stemgraph's data folder, whichever project found them, up to MAX_ENTRIES of them: past
+that, those used longest ago are forgotten, and searched for again if they're needed.
 """
 
+import json
 import math
+import os
 import re
+import threading
+import time
 from dataclasses import dataclass
 
 KEY = re.compile(r"[0-9a-f]{64}")
-SLOT = re.compile(r"([1-9][0-9]*)/([0-9]+)")  # "<node id>/<input>", as project files write them
+MAX_ENTRIES = 20_000  # about 2 MB
 
 
 @dataclass(frozen=True)
@@ -46,67 +51,86 @@ def _finite(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-class AlignmentCache:
-    """The open project's alignments: by key, and which each node input's latest build used (see `retained`).
+class AlignmentStore:
+    """The alignments builds found, by key, each with when it was last used. Kept in the JSON file `path`, or only
+    in memory if None.
 
-    A build adds to it from its own thread, while the window waits for the build to end.
+    A build adds to it from its own thread. Saving merges with what the file holds by then, so two stemgraph
+    windows each keep what the other found.
     """
 
-    def __init__(self, entries: dict[str, Alignment] | None = None,
-                 latest: dict[tuple[int, int], str] | None = None) -> None:
-        self.entries: dict[str, Alignment] = dict(entries or {})
-        self.latest: dict[tuple[int, int], str] = dict(latest or {})  # (node id, input) -> key
-        self.dirty = False  # changed since the project was saved
+    def __init__(self, path: str | None = None, limit: int = MAX_ENTRIES) -> None:
+        self.path = path
+        self.limit = limit
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[Alignment, float]] = self._read()  # key -> (alignment, when last used)
+        self._dirty = False
+
+    def _read(self) -> dict[str, tuple[Alignment, float]]:
+        """What the file holds. Entries that aren't valid are left out, and an unreadable file holds nothing:
+        alignments can always be searched for again."""
+        if self.path is None:
+            return {}
+        try:
+            with open(self.path, encoding="utf-8") as file:
+                data = json.load(file)
+        except (OSError, ValueError):
+            return {}
+        entries = {}
+        for key, entry in (data.items() if isinstance(data, dict) else ()):
+            try:
+                if not KEY.fullmatch(key) or not isinstance(entry, dict) or not _finite(entry.get("used")):
+                    raise ValueError("invalid alignment")
+                entries[key] = (Alignment.from_json(entry), float(entry["used"]))
+            except ValueError:
+                continue
+        return entries
+
+    def count(self) -> int:
+        """How many alignments it holds."""
+        with self._lock:
+            return len(self._entries)
 
     def get(self, key: str) -> Alignment | None:
-        return self.entries.get(key)
+        with self._lock:
+            found = self._entries.get(key)
+        return found[0] if found else None
 
-    def use(self, node_id: int, index: int, key: str, alignment: Alignment) -> None:
-        """Record that a build aligned the audio on a node's input `index` by this alignment, so saving keeps it."""
-        if self.entries.get(key) != alignment:
-            self.entries[key] = alignment
-            self.dirty = True
-        if self.latest.get((node_id, index)) != key:
-            self.latest[(node_id, index)] = key
-            self.dirty = True
+    def use(self, key: str, alignment: Alignment) -> None:
+        """Record that a build aligned audio by this alignment, found under `key`."""
+        with self._lock:
+            self._entries[key] = (alignment, time.time())
+            self._dirty = True
 
-    def retained(self, node_ids) -> "AlignmentCache":
-        """What saving a project with these nodes keeps: the alignment each of their inputs used last."""
-        node_ids = set(node_ids)
-        latest = {slot: key for slot, key in self.latest.items() if slot[0] in node_ids and key in self.entries}
-        return AlignmentCache({key: self.entries[key] for key in sorted(set(latest.values()))}, latest)
+    def add_from_project(self, data) -> None:
+        """Add the alignments of a project file from before alignments were kept here: its "alignments" section,
+        {"entries": {key: alignment}}. Ones that aren't valid are left out."""
+        entries = data.get("entries") if isinstance(data, dict) else None
+        for key, entry in (entries.items() if isinstance(entries, dict) else ()):
+            try:
+                if KEY.fullmatch(key) and self.get(key) is None:
+                    self.use(key, Alignment.from_json(entry))
+            except ValueError:
+                continue
 
-    def saved(self, kept: "AlignmentCache") -> None:
-        """The project was saved, keeping `kept` (see `retained`)."""
-        self.entries = dict(kept.entries)
-        self.latest = dict(kept.latest)
-        self.dirty = False
-
-    def to_json(self) -> dict:
-        return {
-            "entries": {key: alignment.to_json() for key, alignment in sorted(self.entries.items())},
-            "latest": {f"{node_id}/{index}": key for (node_id, index), key in sorted(self.latest.items())},
-        }
-
-    @classmethod
-    def from_json(cls, data) -> "AlignmentCache":
-        """Raises ValueError if `data` isn't a valid list of alignments. Latest entries naming an alignment that
-        isn't there are left out."""
-        if not isinstance(data, dict):
-            raise ValueError("invalid alignments")
-        entries, latest = data.get("entries", {}), data.get("latest", {})
-        if not isinstance(entries, dict) or not isinstance(latest, dict):
-            raise ValueError("invalid alignments")
-        found = {}
-        for key, entry in entries.items():
-            if not KEY.fullmatch(key):
-                raise ValueError("invalid alignments")
-            found[key] = Alignment.from_json(entry)
-        used = {}
-        for slot, key in latest.items():
-            match = SLOT.fullmatch(slot)
-            if not match or not isinstance(key, str):
-                raise ValueError("invalid alignments")
-            if key in found:
-                used[(int(match[1]), int(match[2]))] = key
-        return cls(found, used)
+    def save(self) -> None:
+        """Write what's changed to the file, merged with what it holds by now. Raises OSError if it can't be
+        written."""
+        if self.path is None:
+            return
+        with self._lock:
+            if not self._dirty:
+                return
+            merged = self._read()
+            for key, (alignment, used) in self._entries.items():
+                if key not in merged or merged[key][1] <= used:
+                    merged[key] = (alignment, used)
+            kept = sorted(merged.items(), key=lambda item: item[1][1], reverse=True)[:self.limit]
+            self._entries = dict(kept)
+            data = {key: {**alignment.to_json(), "used": used} for key, (alignment, used) in sorted(kept)}
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            temp = self.path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as file:
+                json.dump(data, file, separators=(",", ":"))
+            os.replace(temp, self.path)
+            self._dirty = False

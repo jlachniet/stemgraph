@@ -132,7 +132,7 @@ def test_cancelling_the_folder_prompt_builds_nothing(win, tmp_path, folders, bui
     assert builds == []
 
 
-def test_the_alignments_a_build_finds_are_saved_with_the_project(win, tmp_path, folders, monkeypatch):
+def test_the_alignments_a_build_finds_are_kept_on_this_computer(win, tmp_path, folders, monkeypatch):
     class RunningDialog:  # builds at once, without a window
         def __init__(self, parent, plan, folder, title, token=None) -> None:
             self.plan, self.folder = plan, folder
@@ -160,12 +160,8 @@ def test_the_alignments_a_build_finds_are_saved_with_the_project(win, tmp_path, 
     folders(str(tmp_path))
 
     win.build()
-    assert list(win.alignments.latest) == [(align.id, 1)] and win.alignments.dirty and win.isWindowModified()
-    path = str(tmp_path / "song.sgp")
-    assert win._save_to(path) and not win.alignments.dirty
-    found = dict(win.alignments.entries)
-    win._open_path(path)
-    assert win.alignments.entries == found and not win.is_modified()
+    assert win.alignments.count() == 1
+    assert window.alignment_store().count() == 1  # as after a restart
 
 
 def test_existing_files_are_only_replaced_when_confirmed(win, tmp_path, folders, builds, monkeypatch):

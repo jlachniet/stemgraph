@@ -338,10 +338,12 @@ def test_settings_panel_without_a_key(key_panel):
 
 def test_settings_panel_tab_order(key_panel):
     order = []
-    for _ in range(3):
+    for _ in range(5):
         press(Qt.Key_Tab)
         order.append(focused())
-    assert order == [key_panel.fields["resampling"], key_panel.key_field, key_panel.help]
+    # (Clear… is off: there's nothing to clear.)
+    assert order == [key_panel.fields["resampling"], key_panel.limit_field, key_panel.open_folder_button,
+                     key_panel.key_field, key_panel.help]
 
 
 def test_settings_choose_what_new_projects_start_with(key_panel, win):  # noqa: F811
@@ -360,6 +362,97 @@ def test_settings_choose_what_new_projects_start_with(key_panel, win):  # noqa: 
     assert win.panel.fields["rate"].currentData() == "48000"  # remembered
     win.panel.fields["rate"].setCurrentIndex(win.panel.fields["rate"].findData(""))
     assert welcome.new_project_setting("rate") == ""
+
+
+@pytest.fixture
+def results(win, monkeypatch):  # noqa: F811
+    """Two saved MVSEP results, A used longer ago than B, in a store whose Recycle Bin is a list; size limits of
+    1 byte, the default and none to choose from."""
+    import os
+    import shutil
+
+    from test_separation_store import KEY_A, KEY_B, download
+
+    moved = []
+
+    def trash(path, size):
+        moved.append(os.path.basename(path))
+        shutil.rmtree(path)
+        return True
+
+    win.store.trash = trash
+    for when, key in enumerate((KEY_A, KEY_B)):
+        download(win.store, key, {"vocals": "Vocals"})
+        win.store.set_credits(key, 10)
+        os.utime(os.path.join(win.store.folder, key), (1000 + when, 1000 + when))
+    win.store.protected.clear()
+    limits = (1, welcome.DEFAULT_LIMIT, 0)
+    monkeypatch.setattr(welcome, "LIMITS", limits)
+    monkeypatch.setattr(editor, "LIMITS", limits)
+    return moved
+
+
+@pytest.fixture
+def answers(monkeypatch):
+    """Answers to give, in turn, when asked before moving results to the Recycle Bin; the questions asked."""
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    import window
+
+    given = {"answers": [], "asked": []}
+
+    def message(parent, text, buttons, default, labels=None):
+        given["asked"].append(text)
+        return QDialogButtonBox.Yes if given["answers"].pop(0) else QDialogButtonBox.Cancel
+
+    monkeypatch.setattr(window, "message", message)
+    return given
+
+
+def counted(panel) -> str:
+    wait_until(lambda: panel.counted is not None)
+    return panel.usage.text()
+
+
+def test_settings_show_what_the_saved_mvsep_results_take(results, key_panel):
+    assert counted(key_panel) == (strings.CACHE_USAGE.format(count=2, size="0.0")
+                                  + strings.CACHE_USAGE_CREDITS.format(credits=20))
+    assert key_panel.clear_button.isEnabled()
+
+
+def test_lowering_the_size_limit_asks_before_moving_results_to_the_recycle_bin(results, key_panel, answers):
+    field = key_panel.limit_field
+    assert field.currentData() == "" and key_panel.store.limit == welcome.DEFAULT_LIMIT
+    answers["answers"] = [False]
+    field.setCurrentIndex(field.findData("1"))
+    assert answers["asked"] == [strings.CACHE_LIMIT_CONFIRM.format(count=2, size="0.0")]
+    assert field.currentData() == "" and results == [] and editor.cache_limit() == welcome.DEFAULT_LIMIT
+    answers["answers"] = [True]
+    field.setCurrentIndex(field.findData("1"))
+    assert sorted(results) == ["a" * 64, "b" * 64] and editor.cache_limit() == 1 and key_panel.store.limit == 1
+    answers["answers"] = []
+    field.setCurrentIndex(field.findData("0"))  # raising it moves nothing, so doesn't ask
+    assert editor.cache_limit() == 0 and key_panel.store.limit == 0
+
+
+def test_clearing_asks_before_moving_every_result_to_the_recycle_bin(results, key_panel, answers):
+    counted(key_panel)
+    answers["answers"] = [False, True]
+    key_panel.clear_button.click()
+    assert results == []
+    key_panel.clear_button.click()
+    assert answers["asked"][1] == (strings.CACHE_CLEAR_CONFIRM.format(count=2, size="0.0")
+                                   + strings.CACHE_CLEAR_CONFIRM_CREDITS.format(credits=20))
+    assert sorted(results) == ["a" * 64, "b" * 64]
+    wait_until(lambda: key_panel.usage.text() == strings.CACHE_USAGE_NONE)
+
+
+def test_results_the_recycle_bin_wont_take_are_reported(results, key_panel, answers, errors):  # noqa: F811
+    key_panel.store.trash = lambda path, size: False
+    answers["answers"] = [True]
+    key_panel.limit_field.setCurrentIndex(key_panel.limit_field.findData("1"))
+    assert errors == [strings.CACHE_EVICT_FAILED.format(count=2)]
+    assert key_panel.store.usage().count == 2
 
 
 def test_a_new_project_setting_that_isnt_a_choice_counts_as_the_default():

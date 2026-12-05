@@ -6,6 +6,7 @@ the main window closes them, and Tab cycles through their own controls only.
 """
 
 import html
+import os
 import re
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QKeySeq
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
+    QDialogButtonBox,
     QFrame,
     QGraphicsDropShadowEffect,
     QGridLayout,
@@ -47,12 +49,16 @@ from editor import (
     MENU_SEPARATOR,
     PORT,
     TEXT,
+    cache_limit,
     choice_field,
     load_icon,
     new_project_setting,
+    set_cache_limit,
     set_new_project_setting,
 )
 from graph import SETTINGS
+from remote import gigabytes
+from separations import DEFAULT_LIMIT, GB, LIMITS
 from tasks import Task
 
 LOCKUP = Path(__file__).parent.parent / "assets" / "lockup.svg"
@@ -675,12 +681,20 @@ class ProjectSettingsPanel(Panel):
 # --- Settings ---
 
 
+def cache_limit_choices() -> tuple:
+    """The size limits of saved MVSEP results, as choice_field takes them: the default stored as ""."""
+    def label(limit: int) -> str:
+        return strings.CACHE_LIMIT_CHOICE.format(size=limit // GB) if limit else strings.CACHE_NO_LIMIT
+    return tuple(("" if limit == DEFAULT_LIMIT else str(limit), label(limit), "") for limit in LIMITS)
+
+
 class SettingsPanel(Panel):
     """Settings that aren't the open project's, in sections, each a heading with its items indented below: the
-    project-wide settings new projects start with (kept in the settings file, see editor.new_project_setting), and
-    MVSEP's, the API key, kept in the system's password store (see credentials.py). Saving a key checks it with MVSEP
-    first, and shows the account's balance. A new project's settings apply as soon as they're chosen; the key has its
-    own Save, so its section is last, next to the buttons."""
+    project-wide settings new projects start with (kept in the settings file, see editor.new_project_setting), the
+    saved MVSEP results (see separations.py), and MVSEP's, the API key, kept in the system's password store (see
+    credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance. A new project's
+    settings and the size limit apply as soon as they're chosen; the key has its own Save, so its section is last,
+    next to the buttons."""
 
     def __init__(self, window) -> None:
         super().__init__(window)
@@ -699,6 +713,44 @@ class SettingsPanel(Panel):
         self._add_gap(8)
         self.fields, self.row = add_settings(
             self.grid, self.row, new_project_setting, set_new_project_setting, SETTINGS_INDENT)
+        self._add_gap(24)
+
+        self.store = window.store
+        self._add_full_width(QLabel(strings.CACHE_SETTINGS_HEADING), indent=0)
+        self._add_gap(8)
+        limit = cache_limit()
+        self.limit_field = choice_field("cache_limit", cache_limit_choices(),
+                                        "" if limit == DEFAULT_LIMIT else str(limit), mark_default=True)
+        self.limit_field.setStyleSheet(FIELD_STYLE)
+        self.limit_field.setFixedHeight(GRID)
+        self.limit_field.setFocusPolicy(Qt.StrongFocus)
+        self.limit_field.currentIndexChanged.connect(self._limit_chosen)
+        limit_caption = QLabel(strings.CACHE_LIMIT_CAPTION)
+        limit_caption.setContentsMargins(SETTINGS_INDENT, 0, 0, 0)
+        self.grid.addWidget(limit_caption, self.row, 0)
+        self.grid.addWidget(self.limit_field, self.row, 1)
+        self.row += 1
+        self._add_gap(8)
+        cache_help = muted_label(strings.CACHE_HELP)
+        cache_help.setWordWrap(True)
+        self._add_full_width(cache_help)
+        fit_height(cache_help, width - SETTINGS_INDENT)
+        self._add_gap(8)
+        self.usage = muted_label(strings.CACHE_USAGE_COUNTING)
+        self.usage.setWordWrap(True)
+        self.usage.setFixedWidth(width - SETTINGS_INDENT)
+        self._add_full_width(self.usage)
+        self._add_gap(8)
+        cache_buttons = QHBoxLayout()
+        cache_buttons.setContentsMargins(SETTINGS_INDENT, 0, 0, 0)
+        self.open_folder_button = self._button(strings.CACHE_OPEN_FOLDER, self.open_cache_folder)
+        self.clear_button = self._button(strings.CACHE_CLEAR, self.clear_cache)
+        self.clear_button.setEnabled(False)  # until the results are counted
+        cache_buttons.addWidget(self.open_folder_button)
+        cache_buttons.addWidget(self.clear_button)
+        cache_buttons.addStretch()
+        self.grid.addLayout(cache_buttons, self.row, 0, 1, 2)
+        self.row += 1
         self._add_gap(24)
 
         self._add_full_width(QLabel(strings.MVSEP_SETTINGS_HEADING), indent=0)
@@ -747,6 +799,8 @@ class SettingsPanel(Panel):
         self._show_saved(key)
         if key:
             self._check(key, save=False)
+        self.counted = None  # what the store held when last counted
+        self._count()
 
     def _add_full_width(self, widget: QWidget, indent: int = SETTINGS_INDENT) -> None:
         """Add a row to the grid of `widget` across both columns, indented by `indent`."""
@@ -835,10 +889,93 @@ class SettingsPanel(Panel):
         self._show_saved(None)
         self._show_status(strings.API_KEY_REMOVED)
 
+    # Saved MVSEP results.
+
+    def _count(self) -> None:
+        """Count what the store holds, in the background, and show it."""
+        self.clear_button.setEnabled(False)
+        task = Task(self.store.usage)
+        task.finished.connect(self._counted)
+        task.start()
+
+    def _counted(self, usage, error) -> None:
+        if error is not None:
+            return
+        self.counted = usage
+        if not usage.count:
+            text = strings.CACHE_USAGE_NONE
+        else:
+            template = strings.CACHE_USAGE_ONE if usage.count == 1 else strings.CACHE_USAGE
+            text = template.format(count=usage.count, size=gigabytes(usage.size))
+            if usage.credits:
+                text += strings.CACHE_USAGE_CREDITS.format(credits=usage.credits)
+        self._show_usage(text)
+        self.clear_button.setEnabled(usage.count > 0)
+
+    def _show_usage(self, text: str) -> None:
+        self.usage.setText(text)
+        self.usage.setFixedHeight(self.usage.heightForWidth(self.usage.width()))
+        if self.isVisible():
+            self.setFixedSize(self.width(), self.sizeHint().height())
+            self.place()
+
+    def _limit_chosen(self, index: int) -> None:
+        """Apply a new size limit, after asking, if it moves saved results to the Recycle Bin."""
+        value = self.limit_field.itemData(index)
+        limit = int(value) if value else DEFAULT_LIMIT
+        would = self.store.would_evict(limit)
+        if would.count:
+            template = strings.CACHE_LIMIT_CONFIRM_ONE if would.count == 1 else strings.CACHE_LIMIT_CONFIRM
+            text = template.format(count=would.count, size=gigabytes(would.size))
+            if not _ask_to_move_to_trash(self.window_, text, strings.CACHE_LIMIT_BUTTON):
+                previous = self.store.limit
+                self.limit_field.blockSignals(True)
+                self.limit_field.setCurrentIndex(
+                    max(self.limit_field.findData("" if previous == DEFAULT_LIMIT else str(previous)), 0))
+                self.limit_field.blockSignals(False)
+                return
+        set_cache_limit(limit)
+        self.store.limit = limit
+        self._evicted(self.store.enforce())
+
+    def _evicted(self, evicted) -> None:
+        if evicted.failed:
+            _show_error(self.window_, strings.CACHE_EVICT_FAILED.format(count=evicted.failed))
+        if evicted.count or evicted.failed:
+            self._count()
+
+    def open_cache_folder(self) -> None:
+        os.makedirs(self.store.folder, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.store.folder))
+
+    def clear_cache(self) -> None:
+        usage = self.counted
+        if not usage or not usage.count:
+            return
+        text = strings.CACHE_CLEAR_CONFIRM.format(count=usage.count, size=gigabytes(usage.size))
+        if usage.credits:
+            text += strings.CACHE_CLEAR_CONFIRM_CREDITS.format(credits=usage.credits)
+        if _ask_to_move_to_trash(self.window_, text, strings.CACHE_CLEAR_BUTTON):
+            self._evicted(self.store.clear())
+            self._count()
+
     def tab_order(self) -> list[QWidget]:
-        return [*self.fields.values(), self.key_field, self.help, self.remove_button, self.save_button,
-                self.close_button]
+        return [*self.fields.values(), self.limit_field, self.open_folder_button, self.clear_button, self.key_field,
+                self.help, self.remove_button, self.save_button, self.close_button]
 
     def open(self) -> None:
         super().open()
         next(iter(self.fields.values())).setFocus(Qt.OtherFocusReason)
+
+
+def _ask_to_move_to_trash(parent, text: str, button: str) -> bool:
+    """Ask before moving saved MVSEP results to the Recycle Bin. True means go ahead."""
+    from window import message  # (window imports this module)
+    labels = {QDialogButtonBox.Yes: button}
+    choice = message(parent, text, QDialogButtonBox.Yes | QDialogButtonBox.Cancel, QDialogButtonBox.Cancel, labels)
+    return choice == QDialogButtonBox.Yes
+
+
+def _show_error(parent, text: str) -> None:
+    from window import show_error  # (window imports this module)
+    show_error(parent, text)

@@ -154,12 +154,18 @@ def read(path, name: str | None = None) -> tuple[np.ndarray, int, int]:
         data = None
     if data is None or len(data) == 0:
         raise AudioError(strings.AUDIO_UNREADABLE.format(file=name))
+    return stereo(data, name), rate, data.shape[1]
+
+
+def stereo(data: np.ndarray, name: str) -> np.ndarray:
+    """Audio of shape (frames, channels) as stereo: mono is copied to both channels. Raises AudioError, naming the
+    file `name`, for more than 2 channels."""
     channels = data.shape[1]
     if channels == 1:
         data = np.repeat(data, 2, axis=1)
     elif channels != 2:
         raise AudioError(strings.AUDIO_TOO_MANY_CHANNELS.format(file=name, channels=channels))
-    return np.ascontiguousarray(data), rate, channels
+    return np.ascontiguousarray(data)
 
 
 # --- Resampling ---

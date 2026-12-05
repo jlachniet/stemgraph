@@ -306,6 +306,30 @@ API_KEY_SAVED_UNCHECKED = "Saved, but couldn't check it: {reason}"
 API_KEY_NONE = "No API key saved."
 API_KEY_REMOVED = "Removed your API key."
 KEY_STORE_FAILED = "Couldn't use your system's password store to keep the API key."
+CACHE_SETTINGS_HEADING = "Saved MVSEP results:"
+CACHE_LIMIT_CAPTION = "Size limit:"
+CACHE_LIMIT_CHOICE = "{size} GB"
+CACHE_NO_LIMIT = "No limit"
+CACHE_HELP = ("stemgraph keeps every MVSEP result on this computer, so nothing is paid for twice. Past the size "
+              "limit, the results used longest ago go to the Recycle Bin.")
+CACHE_USAGE_COUNTING = "Counting…"
+CACHE_USAGE = "{count} results, {size} GB."
+CACHE_USAGE_ONE = "1 result, {size} GB."
+CACHE_USAGE_NONE = "No results saved."
+CACHE_USAGE_CREDITS = " MVSEP charged {credits} credits for them."  # appended to CACHE_USAGE when known
+CACHE_OPEN_FOLDER = "Open Folder"
+CACHE_CLEAR = "Clear…"
+CACHE_LIMIT_CONFIRM = ("{count} saved MVSEP results ({size} GB) will go to the Recycle Bin. Using them again will cost "
+                       "credits unless you restore them from there first.")
+CACHE_LIMIT_CONFIRM_ONE = ("1 saved MVSEP result ({size} GB) will go to the Recycle Bin. Using it again will cost "
+                           "credits unless you restore it from there first.")
+CACHE_LIMIT_BUTTON = "Move to Recycle Bin"
+CACHE_CLEAR_CONFIRM = ("All {count} saved MVSEP results ({size} GB) will go to the Recycle Bin. Using them again will "
+                       "cost credits unless you restore them from there first.")
+CACHE_CLEAR_CONFIRM_CREDITS = " MVSEP charged {credits} credits for them."  # appended to CACHE_CLEAR_CONFIRM
+CACHE_CLEAR_BUTTON = "Move to Recycle Bin"
+CACHE_EVICT_FAILED = ("{count} saved MVSEP results couldn't be moved to the Recycle Bin, so they're still saved. The "
+                      "Recycle Bin may be turned off or too small for them.")
 
 # --- MVSEP ---
 
@@ -412,6 +436,8 @@ PAID_TOTAL_AT_MOST_ONE = "Total: up to 1 credit (approximately {money})"
 PAID_AT_MOST_NOTE = ('Aligning can make audio longer, by as much as only the build finds out, so "up to" is the most '
                      "it can cost. MVSEP charges for the length the audio turns out to be.")
 PAID_UPLOAD = "Your audio will be uploaded to MVSEP."
+PAID_EVICTED = ("{source} was processed this way before, but the result was moved to the Recycle Bin on {date} to "
+                "stay within the size limit in Settings. Restore it from there to use it again for free.")
 PAID_CHECKING = "Checking your MVSEP account…"
 PAID_BALANCE = "Your MVSEP balance: {credits} credits."
 PAID_PREMIUM_OFF = ("Premium is off in your MVSEP account, so MVSEP wouldn't use your credits and would send 16-bit "
@@ -533,6 +559,15 @@ LOG_NOT_FLOAT = ("MVSEP sent the {stem} output for {source} as {subtype} rather 
                  "peaks may be clipped.")
 LOG_CHARGED = "MVSEP charged {credits} credits for {source}."
 LOG_CHARGED_ONE = "MVSEP charged 1 credit for {source}."
+LOG_NOT_FINITE = "The {stem} output MVSEP sent for {source} had samples that weren't numbers, which are now silent."
+LOG_EVICTED = ("Moved {count} saved MVSEP results used longest ago ({size} GB) to the Recycle Bin, to stay within the "
+               "{limit} GB limit in Settings.")
+LOG_EVICTED_ONE = ("Moved the saved MVSEP result used longest ago ({size} GB) to the Recycle Bin, to stay within the "
+                   "{limit} GB limit in Settings.")
+LOG_EVICT_FAILED = ("{count} saved MVSEP results couldn't be moved to the Recycle Bin to stay within the limit in "
+                    "Settings, so they're still saved. The Recycle Bin may be turned off or too small for them.")
+LOG_LOW_DISK = ("Your drive has only {free} GB free. Saved MVSEP results take {size} GB of it; you can lower their "
+                "size limit in Settings.")
 LOG_SEPARATION_LEFT_RUNNING = ("MVSEP is still processing {source}. The next build will use its result, at no further "
                                "cost.")
 LOG_CANCELLED = "Cancelled. No files were written."
@@ -574,6 +609,9 @@ SEPARATE_LONGER_THAN_CONFIRMED = ("{source} turned out longer than expected: pro
                                   "confirm the new cost.")
 SEPARATION_FAILED = "MVSEP couldn't process {source}: {reason}"
 SEPARATION_GONE = "MVSEP no longer has its result for {source}."
+SEPARATION_EVICTED_GONE = ("The saved MVSEP result for {source} was moved to the Recycle Bin on {date}, and MVSEP no "
+                           "longer has it. Restore it from the Recycle Bin to use it again for free, or build again to "
+                           "pay for it again.")
 SEPARATION_NO_AUDIO = "MVSEP's result for {source} has no WAV files."
 SEPARATION_UNREADABLE = "The {stem} output MVSEP sent for {source} can't be read."
 SEPARATION_MISSING = "The saved MVSEP result for {source} can no longer be found."

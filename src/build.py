@@ -19,6 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import soundfile
+
 import audio
 import drift
 import fast_drift
@@ -26,7 +28,7 @@ import formats
 import mvsep
 import remote
 import strings
-from alignments import Alignment, AlignmentCache
+from alignments import Alignment, AlignmentStore
 from graph import (
     DRIFT,
     EXHAUSTIVE,
@@ -45,7 +47,7 @@ from graph import (
     Node,
     level_value,
 )
-from separations import Separation, SeparationCache
+from separations import Separation, SeparationStore
 
 MIX_NAMED_SOURCES = 3  # a Mix of more sources than this is named after the first two: "Drums + Bass + 4 more"
 MAX_FILE_NAME = 255  # characters, including the extension
@@ -112,9 +114,9 @@ class Context:
     # cancel the build.
     choose_gain: Callable[[list[tuple[str, float]]], float | None] = lambda peaks: 0.0
     gain: float = 0.0                              # dB every file is turned down by
-    cache: SeparationCache | None = None           # the project's MVSEP separations
+    cache: SeparationStore | None = None           # the MVSEP separations made on this computer
     runner: remote.SeparationRunner | None = None  # gets separations from MVSEP in the background
-    alignments: AlignmentCache | None = None       # the project's alignments, which steps use and add to
+    alignments: AlignmentStore | None = None       # the alignments found on this computer, which steps use and add to
 
 
 @dataclass
@@ -141,6 +143,7 @@ class PaidJob:
     credits: int                                    # what it costs, at most; 0 if an earlier build already paid
     resumed: bool = False                           # an earlier build's job, still running or not downloaded
     exact: bool = True                              # False if the audio may turn out shorter (see _Recipes.frames)
+    evicted: str | None = None                      # when it was moved to the Recycle Bin, if it was made before
 
 
 @dataclass
@@ -150,6 +153,8 @@ class SeparateNode:
     key: str                                        # see separation_key
     cached: Separation | None = None
     pending: str | None = None                      # the MVSEP job hash of a job an earlier build started
+    evicted: str | None = None                      # when, if `pending` is the job of a separation moved to the
+                                                    # Recycle Bin, which MVSEP may still have
     model: mvsep.Model | None = None
     chosen: dict[str, str] = field(default_factory=dict)  # the node's option values
     credits: int = 0                                # what a new job was confirmed to cost
@@ -163,8 +168,8 @@ class Plan:
     export: formats.Export = field(default_factory=formats.Export)  # the format files are written in
     paid: list[PaidJob] = field(default_factory=list)  # separations to confirm, those already paid for included
     separations: dict[int, str] = field(default_factory=dict)  # Separate node id -> the key of its separation
-    cache: SeparationCache | None = None
-    alignments: AlignmentCache | None = None
+    cache: SeparationStore | None = None
+    alignments: AlignmentStore | None = None
 
     @property
     def credits(self) -> int:
@@ -378,19 +383,19 @@ def _needed(graph: Graph, outputs: list[Node]) -> tuple[set[int], set[tuple[int,
     return nodes, ports
 
 
-def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, has_key: bool = False,
-              export: formats.Export | None = None, alignments: AlignmentCache | None = None) -> Plan:
+def make_plan(graph: Graph, catalog=None, cache: SeparationStore | None = None, has_key: bool = False,
+              export: formats.Export | None = None, alignments: AlignmentStore | None = None) -> Plan:
     """Check the graph and list the steps to build the Outputs chosen to be built, in the format `export`
     (formats.DEFAULT if None). Raises BuildProblems listing everything that's wrong.
 
     Reads the header of each audio file used, to check it. For Separate nodes, `catalog` is MVSEP's list of models
-    (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the project's separations and
-    `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file, to tell
-    whether it has been separated before.
+    (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the separations made on this
+    computer and `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file,
+    to tell whether it has been separated before.
 
-    `alignments` are the project's alignments: an alignment found before is applied again rather than searched for,
-    and each one the build uses is added (see alignments.py). Telling whether one was found before reads the whole
-    of every Input file it depends on.
+    `alignments` are the alignments found on this computer: one found before is applied again rather than searched
+    for, and each one the build uses is added (see alignments.py). Telling whether one was found before reads the
+    whole of every Input file it depends on.
     """
     export = export or formats.DEFAULT
     every = sorted((n for n in graph.nodes.values() if n.type_key == "output"), key=lambda n: (n.y, n.x, n.id))
@@ -650,7 +655,7 @@ def alignment_key(recipes: _Recipes, source: tuple[int, int], reference: tuple[i
 
 
 def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int, int]], feeds: dict,
-                     file_info: dict, catalog, cache: SeparationCache | None, has_key: bool,
+                     file_info: dict, catalog, cache: SeparationStore | None, has_key: bool,
                      problems: list[str]) -> tuple[dict[int, SeparateNode], list[PaidJob]]:
     """Check the Separate nodes a build needs (see _needed), adding to `problems`, and say what the build does for
     each."""
@@ -677,6 +682,7 @@ def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int
             continue
         cached = cache.get(key) if cache else None
         if cached:
+            cache.touch(key)
             separates[node.id] = by_key[key] = SeparateNode(key, cached=cached)
             for index in connected:
                 if node.outputs[index][0] not in cached.outputs:
@@ -707,10 +713,14 @@ def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int
             # most it can cost is what audio at those limits would.
             frames = min(frames, _largest_sendable(recipes.rate))
         seconds = frames / recipes.rate
-        pending = cache.store.pending(key) if cache and cache.store else None
+        pending = cache.pending(key) if cache else None
+        evicted = cache.evicted(key) if cache and not pending else None
         separate = SeparateNode(key, pending=pending, model=model, chosen=chosen)
         separates[node.id] = by_key[key] = separate
-        if pending:
+        if evicted and evicted["job"]:
+            # Made before, and moved to the Recycle Bin: MVSEP may still have it, free (see remote._follow).
+            separate.pending, separate.evicted = evicted["job"], evicted["date"]
+        if separate.pending:
             paid.append(PaidJob(source, model.name, seconds, 0, resumed=True, exact=exact))
             continue
         needs_key = needs_key or not has_key
@@ -718,7 +728,8 @@ def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int
         if problem:
             problems.append(problem)
         separate.credits = mvsep.credits(model, chosen, seconds)
-        paid.append(PaidJob(source, model.name, seconds, separate.credits, exact=exact))
+        paid.append(PaidJob(source, model.name, seconds, separate.credits, exact=exact,
+                            evicted=evicted["date"] if evicted else None))
     if needs_key:
         problems.append(strings.SEPARATE_NO_KEY)
     return separates, paid
@@ -740,7 +751,7 @@ def _largest_sendable(rate: int) -> int:
 
 def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
            separates: dict[int, SeparateNode], export: formats.Export, recipes: "_Recipes",
-           alignments: AlignmentCache | None) -> Plan:
+           alignments: AlignmentStore | None) -> Plan:
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible, then
     ordered so that separations start as early as they can (see _prioritised). Each Output's audio is prepared as a
     float file; once all are, their levels are checked, then each is written in the export format."""
@@ -775,7 +786,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         notes = ((WARNING, strings.LOG_SLOW),) if slow and not known else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
-                                 quality, (node.id, index, found) if found else None),
+                                 quality, found),
                           uses=(source, reference), notes=notes, makes=(key,)))
 
     def add_match(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str) -> None:
@@ -1171,15 +1182,15 @@ def _match(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
 
 
 def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
-           subsample: bool, match: bool, mode: str | None, quality: str | None, saved: tuple | None = None):
+           subsample: bool, match: bool, mode: str | None, quality: str | None, found: str | None = None):
     """Align source to reference. `mode` is the Drift mode choice, None without drift correction; a change of speed
     is done by soxr at `quality`, or exactly for None (see SOXR_QUALITY).
 
-    `saved` is (node id, input, alignment key): an alignment the project has under that key is applied without
-    searching, and the one used is recorded for that node input (see alignments.py). None if it can't be known."""
+    `found` is the alignment's key: one found before under that key is applied without searching, and the one used
+    is kept under it (see alignments.py). None if it can't be known."""
     def action(ctx: Context) -> list:
         x, b = ctx.store[source], ctx.store[reference]
-        known = ctx.alignments.get(saved[2]) if saved and ctx.alignments else None
+        known = ctx.alignments.get(found) if found and ctx.alignments else None
         unsure = False
         sure = True
         try:
@@ -1209,9 +1220,8 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_ALIGN.format(source=name)) from None
         ctx.store[key] = y
-        if saved and ctx.alignments:
-            node_id, index, alignment_key = saved
-            ctx.alignments.use(node_id, index, alignment_key, Alignment(float(speed), float(lag), int(sign), sure))
+        if found and ctx.alignments:
+            ctx.alignments.use(found, Alignment(float(speed), float(lag), int(sign), sure))
         lines = [(INFO, strings.LOG_ALIGN_SAVED.format(source=name, reference=reference_name))] if known else []
         if sign == 0:
             lines.append((WARNING, strings.LOG_ALIGN_NOTHING_IN_COMMON.format(source=name, reference=reference_name)))
@@ -1374,7 +1384,7 @@ def _resume(separate: SeparateNode, name: str, labels: dict[str, str]):
     def action(ctx: Context) -> list:
         model, chosen = separate.model, separate.chosen
         ctx.runner.resume(remote.Job(separate.key, name, model.id, model.name, mvsep.request_options(model, chosen),
-                                     labels, hash=separate.pending))
+                                     labels, hash=separate.pending, evicted=separate.evicted))
         return []
     return action
 
@@ -1394,8 +1404,11 @@ def _collect(node_id: int, separate: SeparateNode, wanted: list, name: str, qual
                 raise BuildError(strings.SEPARATION_OUTPUT_MISSING.format(
                     source=name, output=label, outputs=", ".join(separation.outputs.values())))
             try:
-                with ctx.cache.open(separate.key, output) as file:
-                    samples, rate, _ = audio.read(file, f"{output}.wav")
+                # Always the stored stem, never what MVSEP sent: the same audio however long ago it was made.
+                samples, rate = ctx.cache.read(separate.key, output)
+                if not len(samples):
+                    raise audio.AudioError(strings.AUDIO_UNREADABLE.format(file=f"{output}.flac"))
+                samples = audio.stereo(samples, f"{output}.flac")
                 if rate != ctx.rate:
                     if quality is None:
                         samples = audio.resample(samples, rate, ctx.rate, ctx.cancelled)
@@ -1403,7 +1416,7 @@ def _collect(node_id: int, separate: SeparateNode, wanted: list, name: str, qual
                         samples = audio.resample_soxr(samples, rate, ctx.rate, quality, ctx.cancelled)
             except audio.AudioError as error:
                 raise BuildError(str(error)) from None
-            except (OSError, KeyError):  # gone from the per-user store, or the project file
+            except (OSError, KeyError, soundfile.LibsndfileError, RuntimeError):  # gone from the store, or damaged
                 raise BuildError(strings.SEPARATION_MISSING.format(source=name)) from None
             except MemoryError:
                 raise BuildError(strings.NO_MEMORY_COLLECT.format(source=name)) from None
@@ -1528,6 +1541,11 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
     finally:
         if runner:
             runner.stop()
+        if plan.alignments:
+            try:
+                plan.alignments.save()
+            except OSError:
+                pass  # they can be searched for again
         for temp in [*ctx.temps.values(), *ctx.prepared.values()]:
             _remove(temp)
     count = len(plan.files)

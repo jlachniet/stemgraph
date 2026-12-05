@@ -9,8 +9,9 @@ talk to MVSEP:
 - the download thread fetches one finished job's files at a time.
 
 Every phase is logged as it starts and ends. A job, once MVSEP has started it (and so charged for it), is recorded
-in the per-user store until its files are downloaded, so that a build cancelled or failed meanwhile, or a crash,
-leaves it to be picked up by the next build at no further cost.
+in the store (see separations.py) until its files are downloaded, so that a build cancelled or failed meanwhile, or
+a crash, leaves it to be picked up by the next build at no further cost. Downloaded stems go into the store, which
+then moves what it must to the Recycle Bin to stay within its size limit.
 """
 
 import os
@@ -26,7 +27,7 @@ import soundfile
 import mvsep
 import strings
 from audio import Cancelled
-from separations import OUTPUT_KEY, Separation, SeparationCache, now
+from separations import GB, OUTPUT_KEY, NotAudio, Separation, SeparationStore, now
 
 INFO = "info"
 WARNING = "warning"
@@ -44,6 +45,7 @@ class Job:
     labels: dict[str, str]         # the node's output key -> label, for naming what comes back
     wav: str | None = None         # the file to send, for a new job
     hash: str | None = None        # MVSEP's job hash, once it has one
+    evicted: str | None = None     # when, if this is the job of a separation moved to the Recycle Bin, it was moved
     done: threading.Event = field(default_factory=threading.Event)
     error: Exception | None = None
     separation: Separation | None = None
@@ -65,12 +67,11 @@ def _activity(job: Job) -> str:
 
 
 class SeparationRunner:
-    def __init__(self, token: str, cache: SeparationCache, log: Callable[[str, str], None],
+    def __init__(self, token: str, store: SeparationStore, log: Callable[[str, str], None],
                  cancelled: Callable[[], bool], client=mvsep,
                  poll_interval: float | None = None) -> None:
         self.token = token
-        self.cache = cache
-        self.store = cache.store
+        self.store = store
         self.log = log
         self._cancelled = cancelled
         self.client = client
@@ -159,6 +160,8 @@ class SeparationRunner:
     def _fail(self, job: Job, error: Exception) -> None:
         if isinstance(error, Cancelled):
             return
+        if job.evicted:
+            self.store.forget_job(job.key)  # the next build pays for it again, once the user confirms
         job.error = error
         job.phase = ""
         with self._lock:
@@ -269,6 +272,9 @@ class SeparationRunner:
                 self.store.clear_pending(job.key)  # MVSEP won't finish it: the next build may try again
                 reason = found.message or strings.MVSEP_NO_REASON
                 self._fail(job, BuildFailure(strings.SEPARATION_FAILED.format(source=job.source, reason=reason)))
+            elif job.evicted:  # not found: gone
+                self._fail(job, BuildFailure(strings.SEPARATION_EVICTED_GONE.format(source=job.source,
+                                                                                    date=job.evicted[:10])))
             else:  # not found: gone, or never was
                 self.store.clear_pending(job.key)
                 self._fail(job, BuildFailure(strings.SEPARATION_GONE.format(source=job.source)))
@@ -304,13 +310,18 @@ class SeparationRunner:
                 outputs[key] = label
                 self._check_format(job, path, outputs[key])
             separation = Separation(job.key, job.model, job.model_name, dict(job.options), job.hash, now(), outputs)
-            self.store.finish(folder, separation)
+            try:
+                separation, bad = self.store.finish_download(folder, separation)
+            except NotAudio as error:
+                raise BuildFailure(strings.SEPARATION_UNREADABLE.format(source=job.source,
+                                                                        stem=outputs[error.args[0]])) from None
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
         self.store.clear_pending(job.key)
-        self.cache.add(separation)
         self.log(INFO, strings.LOG_DOWNLOADED.format(source=job.source, stems=", ".join(outputs.values())))
+        for output in bad:
+            self.log(WARNING, strings.LOG_NOT_FINITE.format(source=job.source, stem=outputs[output]))
         more = [label for key, label in outputs.items() if key not in job.labels]
         if more:
             self.log(INFO, strings.LOG_MORE_OUTPUTS.format(source=job.source, stems=", ".join(more)))
@@ -318,6 +329,7 @@ class SeparationRunner:
         job.separation = separation
         job.phase = ""
         job.done.set()
+        self._keep_within_limit()
 
     def _check_format(self, job: Job, path: str, label: str) -> None:
         try:
@@ -336,6 +348,21 @@ class SeparationRunner:
         if charged is not None:
             text = strings.LOG_CHARGED_ONE if charged == 1 else strings.LOG_CHARGED
             self.log(INFO, text.format(source=job.source, credits=charged))
+            self.store.set_credits(job.key, charged)
+
+    def _keep_within_limit(self) -> None:
+        """Move what the store must to the Recycle Bin to stay within its limit, and warn if the drive is running
+        out of space."""
+        evicted = self.store.enforce()
+        if evicted.count:
+            text = strings.LOG_EVICTED_ONE if evicted.count == 1 else strings.LOG_EVICTED
+            self.log(INFO, text.format(count=evicted.count, size=gigabytes(evicted.size),
+                                       limit=gigabytes(self.store.limit)))
+        if evicted.failed:
+            self.log(WARNING, strings.LOG_EVICT_FAILED.format(count=evicted.failed))
+        low = self.store.low_disk()
+        if low:
+            self.log(WARNING, strings.LOG_LOW_DISK.format(free=gigabytes(low[0]), size=gigabytes(low[1])))
 
 
 class BuildFailure(Exception):
@@ -350,6 +377,11 @@ def _build_error(job: Job, error: Exception) -> Exception:
     if isinstance(error, OSError):
         return BuildFailure(strings.SEPARATION_FAILED.format(source=job.source, reason=error.strerror or error))
     return BuildFailure(strings.SEPARATION_FAILED.format(source=job.source, reason=error))
+
+
+def gigabytes(size: int) -> str:
+    """A size in GB, as "3.2" or, from 10, "12"."""
+    return f"{size / GB:.0f}" if size >= 10 * GB else f"{size / GB:.1f}"
 
 
 def _megabytes(size: int) -> str:

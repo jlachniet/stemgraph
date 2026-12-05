@@ -25,6 +25,18 @@ def isolated_settings(tmp_path):
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_path / "settings"))
 
 
+@pytest.fixture(autouse=True)
+def isolated_data(tmp_path, monkeypatch):
+    """Give every test its own per-user data folder, so separations and alignments one test keeps never reach
+    another."""
+    import catalog
+    import window
+    folder = str(tmp_path / "data")
+    monkeypatch.setattr(catalog, "data_folder", lambda: folder)
+    monkeypatch.setattr(window, "data_folder", lambda: folder)
+    monkeypatch.setattr(window, "move_to_trash", lambda path, size: False)  # never the real Recycle Bin
+
+
 class MemoryKeyring(keyring.backend.KeyringBackend):
     """A password store that lives only as long as a test."""
 

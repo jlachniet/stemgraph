@@ -108,6 +108,7 @@ from graph import (
     snap,
 )
 from project import ViewState
+from separations import DEFAULT_LIMIT, LIMITS
 
 NODE_WIDTH = 8 * GRID  # most nodes'; see NodeType.width
 PORT_RADIUS = 6
@@ -296,6 +297,7 @@ FIELD_SCROLL_MARGIN = 2 * GRID  # Tab scrolls a field at least this far inside t
 
 LAST_AUDIO_DIR_KEY = "last_audio_dir"  # QSettings key: folder the file picker last chose from
 NEW_PROJECT_KEY = "new_project/{name}"  # QSettings key: a project-wide setting new projects start with
+CACHE_LIMIT_KEY = "separation_cache_limit"  # QSettings key: the size limit of saved MVSEP results, in bytes
 # Common formats that soundfile (libsndfile) can read, alphabetical; it has no M4A/AAC support.
 AUDIO_EXTENSIONS = ("aif", "aiff", "flac", "mp3", "ogg", "opus", "wav")
 INPUT_SPACING = (len(NODE_TYPES["input"].fields) + 3) * GRID  # between added Inputs: their height and a cell
@@ -360,6 +362,23 @@ def set_new_project_setting(name: str, value: str) -> None:
         app_settings().setValue(NEW_PROJECT_KEY.format(name=name), value)
     else:
         app_settings().remove(NEW_PROJECT_KEY.format(name=name))
+
+
+def cache_limit() -> int:
+    """The size limit of the saved MVSEP results, chosen in Settings (see separations.LIMITS): 0 for none."""
+    value = app_settings().value(CACHE_LIMIT_KEY, "")
+    try:
+        limit = int(value)
+    except (TypeError, ValueError):
+        return DEFAULT_LIMIT
+    return limit if limit in LIMITS else DEFAULT_LIMIT
+
+
+def set_cache_limit(limit: int) -> None:
+    if limit == DEFAULT_LIMIT:
+        app_settings().remove(CACHE_LIMIT_KEY)
+    else:
+        app_settings().setValue(CACHE_LIMIT_KEY, str(limit))
 
 
 def new_graph() -> Graph:

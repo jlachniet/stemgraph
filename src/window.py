@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QStandardPaths, Qt, Signal
@@ -23,7 +24,7 @@ import export
 import formats
 import paid
 import strings
-from alignments import AlignmentCache
+from alignments import AlignmentStore
 from catalog import catalog, data_folder
 from editor import (
     DRAG,
@@ -34,13 +35,15 @@ from editor import (
     EditorView,
     app_settings,
     audio_files,
+    cache_limit,
     dropped_paths,
     new_graph,
 )
 from graph import OFF, Graph
 from progress import ProgressDialog
 from project import EXTENSION, ProjectError, ViewState, load, save, snapshot
-from separations import Index, SeparationCache, SeparationStore
+from separations import SeparationStore
+from trash import move_to_trash
 from welcome import AboutPanel, Panel, ProjectSettingsPanel, SettingsPanel, StartPanel
 
 PROJECT_FILTER = strings.PROJECT_FILTER.format(extension=EXTENSION)
@@ -150,7 +153,12 @@ def _path_key(path: str) -> str:
 
 def separation_store() -> SeparationStore:
     """The per-user store of MVSEP separations made on this computer (see separations.py)."""
-    return SeparationStore(os.path.join(data_folder(), "separations"))
+    return SeparationStore(os.path.join(data_folder(), "separations"), move_to_trash, cache_limit())
+
+
+def alignment_store() -> AlignmentStore:
+    """The alignments builds found on this computer (see alignments.py)."""
+    return AlignmentStore(os.path.join(data_folder(), "alignments.json"))
 
 
 class MainWindow(QMainWindow):
@@ -160,10 +168,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.panel: Panel | None = None  # the start, About or Project Settings panel, while one is open
         self.path: str | None = None  # the open project file; None while untitled
-        self.store = separation_store()
-        self.store.prune()
-        self.separations = SeparationCache(self.store)  # the open project's MVSEP separations
-        self.alignments = AlignmentCache()  # and the alignments its builds found
+        self.store = separation_store()  # the MVSEP separations made on this computer
+        self.alignments = alignment_store()  # and the alignments builds found
+        # Tidying, and keeping the store within its limit, moves files: not something to wait for.
+        threading.Thread(target=self.store.upkeep, daemon=True).start()
         self.view = EditorView(new_graph())
         self.view.scene_replaced.connect(self._watch_scene)
         self.setCentralWidget(self.view)
@@ -296,8 +304,7 @@ class MainWindow(QMainWindow):
         self._update_edit_actions()
 
     def is_modified(self) -> bool:
-        return (snapshot(self.view.scene().graph) != self._saved or self.separations.dirty
-                or self.alignments.dirty)
+        return snapshot(self.view.scene().graph) != self._saved
 
     def _display_name(self) -> str:
         return Path(self.path).stem if self.path else strings.UNTITLED
@@ -306,14 +313,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(strings.WINDOW_TITLE.format(name=self._display_name(), app=strings.APP_NAME))
         self.setWindowModified(self.is_modified())
 
-    def _show(self, graph: Graph, view: ViewState, path: str | None, index: Index | None = None,
-              alignments: AlignmentCache | None = None) -> None:
-        """Make `graph` the open project, saved at `path` with the separations `index` and `alignments`."""
+    def _show(self, graph: Graph, view: ViewState, path: str | None) -> None:
+        """Make `graph` the open project, saved at `path`."""
         self._close_panel()
         self.view.set_graph(graph, view)
         self.path = path
-        self.separations = SeparationCache(self.store, path, index)
-        self.alignments = alignments or AlignmentCache()
         self._saved = snapshot(graph)
         self._export_dir = None
         self._update_title()
@@ -427,13 +431,16 @@ class MainWindow(QMainWindow):
             self._open_path(path)
 
     def _open_path(self, path: str) -> None:
+        QApplication.setOverrideCursor(Qt.WaitCursor)  # an old project file's separations take a moment to add
         try:
-            graph, view, index, alignments = load(path)
+            graph, view = load(path, self.store, self.alignments)
         except (ProjectError, OSError) as error:
+            QApplication.restoreOverrideCursor()
             reason = error if isinstance(error, ProjectError) else (error.strerror or error)
             show_error(self, strings.CANT_OPEN.format(file=Path(path).name, reason=reason))
             return
-        self._show(graph, view, path, index, alignments)
+        QApplication.restoreOverrideCursor()
+        self._show(graph, view, path)
         self._add_recent(path)
 
     def save(self) -> bool:
@@ -455,11 +462,7 @@ class MainWindow(QMainWindow):
     def _save_to(self, path: str) -> bool:
         graph = self.view.scene().graph
         try:
-            QApplication.setOverrideCursor(Qt.WaitCursor)  # copying the separations' stems can take a moment
-            try:
-                save(graph, self.view.view_state(), path, self.separations, self.alignments)
-            finally:
-                QApplication.restoreOverrideCursor()
+            save(graph, self.view.view_state(), path)
         except OSError as error:
             show_error(self, strings.CANT_SAVE.format(file=Path(path).name, reason=error.strerror or error))
             return False
@@ -495,8 +498,7 @@ class MainWindow(QMainWindow):
         # Separating or aligning an Input's audio reads its whole file, to find it saved.
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            plan = build.make_plan(scene.graph, catalog(), self.separations, bool(token), choice.export,
-                                   self.alignments)
+            plan = build.make_plan(scene.graph, catalog(), self.store, bool(token), choice.export, self.alignments)
         except build.BuildProblems as error:
             QApplication.restoreOverrideCursor()
             self._show_problems(error.problems)
@@ -529,13 +531,12 @@ class MainWindow(QMainWindow):
         show_error(self, strings.CANT_BUILD_YET.format(problems=listed))
 
     def _use_separations(self, plan: build.Plan) -> None:
-        """Keep, for saving, each separation a build got: even a failed build may have paid for some. Give each
-        MVSEP node the outputs its separation really returned, and remember them for its model and options."""
+        """Give each MVSEP node the outputs its separation really returned (even a failed build may have got some),
+        and remember them for its model and options."""
         scene = self.view.scene()
         for node_id, key in plan.separations.items():
-            separation = self.separations.get(key)
+            separation = self.store.get(key)
             if node_id in scene.graph.nodes and separation:
-                self.separations.use(node_id, key)
                 returned = list(separation.outputs.items())
                 catalog().learn(separation.model, separation.options, returned)
                 scene.use_returned_outputs(node_id, returned)

@@ -73,6 +73,12 @@ class PaidDialog(QDialog):
             self.note = QLabel(strings.PAID_AT_MOST_NOTE)
             self.note.setWordWrap(True)
             layout.addWidget(self.note)
+        for job in plan.paid:
+            if job.evicted and not job.resumed:
+                evicted = QLabel(strings.PAID_EVICTED.format(source=job.source, date=job.evicted[:10]))
+                evicted.setWordWrap(True)
+                evicted.setTextFormat(Qt.PlainText)
+                layout.addWidget(evicted)
         layout.addWidget(QLabel(strings.PAID_UPLOAD))
         self.status = QLabel()
         self.status.setWordWrap(True)
