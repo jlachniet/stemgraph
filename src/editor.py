@@ -171,7 +171,9 @@ TEXT = QColor("#eeeeec")         # sand-12
 PLACEHOLDER_TEXT = QColor("#b4b4b4")  # gray-11, low-contrast text
 PORT = QColor("#70b8ff")         # blue-11
 TARGET_PORT = QColor("#c2e6ff")  # blue-12, a port a wire being dragged can connect to
-BUILD_ICON = QColor("#b4b4b4")   # gray-11, the Build button's play icon: a step softer than the text
+BUILD_BACKGROUND = "#3e7949"     # grass-8, the Build button: the one green control, so it stands out
+BUILD_HOVER = "#429050"          # halfway from grass-8 to grass-9, not a Radix color (see docs/design.md)
+BUILD_TEXT = QColor("#ffffff")   # its text and play icon (white on grass-8 is about 5:1)
 SELECTED = QColor("#eeeeee")     # gray-12
 PAID = QColor("#ffca16")         # amber-11: what costs money
 FIELD_BACKGROUND = "#191919"     # gray-2
@@ -240,8 +242,13 @@ QPushButton#segment_last {{ border-top-left-radius: 0; border-bottom-left-radius
 QPushButton#segment_first:hover, QPushButton#segment_middle:hover, QPushButton#segment_last:hover {{
     border-color: {FIELD_BORDER}; background: {HOVER_BACKGROUND};
 }}
-QPushButton#build {{ padding: 0 14px 0 10px; border-color: {NODE_BORDER.name()}; }}
-QPushButton#build:hover {{ border-color: {FIELD_BORDER_ACTIVE}; }}
+QPushButton#build {{
+    padding: 0 14px 0 10px; font-weight: 600;
+    background: {BUILD_BACKGROUND}; color: {BUILD_TEXT.name()}; border-color: {BUILD_BACKGROUND};
+}}
+QPushButton#build:hover {{ background: {BUILD_HOVER}; border-color: {BUILD_HOVER}; }}
+/* While a build runs: the plain look of the other controls, greyed out */
+QPushButton#build:disabled {{ background: {FIELD_BACKGROUND}; border-color: {FIELD_BORDER}; color: {DISABLED_TEXT}; }}
 """
 
 # Menu bar and all menus (File menu, "add node" menu, text box menus). Applied app-wide in main.py.
@@ -1891,7 +1898,7 @@ def build_button(view: "EditorView") -> QPushButton:
     font.setPointSizeF(font.pointSizeF() * BUILD_FONT_SCALE)
     button.setFont(font)
     box = ICON_SIZE + 4  # a little room between the icon and the text
-    button.setIcon(load_icon("play-filled", box, BUILD_ICON))
+    button.setIcon(load_icon("play-filled", box, BUILD_TEXT))
     button.setIconSize(QSize(box, box))
     button.setToolTip(strings.BUILD_TIP)
     button.setFixedHeight(BUILD_SIZE)

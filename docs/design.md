@@ -1,6 +1,7 @@
 # Design
 
-Colors come from the dark scales of [Radix Colors](https://www.radix-ui.com/colors).
+Colors come from the dark scales of [Radix Colors](https://www.radix-ui.com/colors). The one exception is the
+Build button's hover color, halfway between grass-8 and grass-9: grass-9 itself is too bright a step up.
 
 Icons come from [Radix Icons](https://github.com/radix-ui/icons). SVGs are copied into `assets/icons/`.
 
