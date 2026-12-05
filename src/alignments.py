@@ -102,17 +102,6 @@ class AlignmentStore:
             self._entries[key] = (alignment, time.time())
             self._dirty = True
 
-    def add_from_project(self, data) -> None:
-        """Add the alignments of a project file from before alignments were kept here: its "alignments" section,
-        {"entries": {key: alignment}}. Ones that aren't valid are left out."""
-        entries = data.get("entries") if isinstance(data, dict) else None
-        for key, entry in (entries.items() if isinstance(entries, dict) else ()):
-            try:
-                if KEY.fullmatch(key) and self.get(key) is None:
-                    self.use(key, Alignment.from_json(entry))
-            except ValueError:
-                continue
-
     def save(self) -> None:
         """Write what's changed to the file, merged with what it holds by now. Raises OSError if it can't be
         written."""

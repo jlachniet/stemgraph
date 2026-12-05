@@ -15,34 +15,22 @@ A project file is UTF-8 JSON:
 when none are. MVSEP separations and alignments aren't kept in the file but on this computer, whichever project
 made them (see separations.py and alignments.py).
 
-Project files used to be zip archives holding project.json, the stems of the project's separations (under
-separations/<key>/<output>.wav) and, in project.json, its alignments. Opening one adds those to what this computer
-keeps; saving it writes JSON.
-
 File paths in node values are stored relative to the project file where possible, so a project folder can be
 moved together with its audio. In memory they are always absolute.
 """
 
-import io
 import json
 import math
 import os
 import tempfile
-import zipfile
-import zlib
 from dataclasses import dataclass
 
-import soundfile
-
 import strings
-from alignments import AlignmentStore
-from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph, in_order, parse_outputs
-from separations import NotAudio, Separation, SeparationStore
+from graph import NODE_TYPES, SETTINGS, Graph, in_order, parse_outputs
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
 VERSION = 1
-PROJECT_MEMBER = "project.json"  # in a project file from before they were JSON
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
 
@@ -194,13 +182,7 @@ def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
         if node_id < 1 or node_id in graph.nodes:
             raise ProjectError(strings.INVALID_NODE)
         node = graph.add_node(type_key, _int(entry.get("x")), _int(entry.get("y")), node_id=node_id)
-        values = _dict(entry.get("values", {}))
-        # Older files may pair Auto with settings of their own, which Auto now resets: name the choice it stood
-        # for, which keeps them.
-        for name, hides in AUTO_HIDES.items():
-            if name in node.type.fields and values.get(name, AUTO) == AUTO and any(values.get(f) for f in hides):
-                values = {**values, name: AUTO_CHOICE[name]}
-        for name, value in values.items():
+        for name, value in _dict(entry.get("values", {})).items():
             if name not in node.type.fields or not isinstance(value, str):
                 raise ProjectError(strings.INVALID_NODE)
             try:
@@ -248,63 +230,13 @@ def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
     return graph, view
 
 
-def load(path: str, store: SeparationStore | None = None,
-         alignments: AlignmentStore | None = None) -> tuple[Graph, ViewState]:
-    """Read a project file: the graph and the view. The separations and alignments of a project file from before
-    they were kept on this computer are added to `store` and `alignments`. Raises ProjectError for invalid files and
-    OSError if it can't be read, or if its separations can't be added to `store`."""
+def load(path: str) -> tuple[Graph, ViewState]:
+    """Read a project file: the graph and the view. Raises ProjectError for invalid files and OSError if it can't
+    be read."""
     with open(path, "rb") as file:
         raw = file.read()
-    if zipfile.is_zipfile(io.BytesIO(raw)):
-        return _load_zip(path, store, alignments)
-    data = _parse(_text(raw))
-    return _graph(data, path)
-
-
-def _text(raw: bytes) -> str:
     try:
-        return raw.decode("utf-8-sig")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ProjectError(strings.NOT_A_PROJECT_OR_DAMAGED) from None
-
-
-def _load_zip(path: str, store: SeparationStore | None,
-              alignments: AlignmentStore | None) -> tuple[Graph, ViewState]:
-    """Read a project file from before they were JSON (see the module's docstring)."""
-    try:
-        with zipfile.ZipFile(path) as archive:
-            data = _parse(_text(archive.read(PROJECT_MEMBER)))
-            graph, view = _graph(data, path)
-            if store is not None:
-                _add_separations(archive, data, store)
-    except KeyError:  # a zip, but not a project
-        raise ProjectError(strings.NOT_A_PROJECT) from None
-    except (zipfile.BadZipFile, zlib.error, EOFError):
-        raise ProjectError(strings.NOT_A_PROJECT_OR_DAMAGED) from None
-    if alignments is not None:
-        alignments.add_from_project(data.get("alignments"))
-        try:
-            alignments.save()
-        except OSError:
-            pass  # they can be searched for again
-    return graph, view
-
-
-def _add_separations(archive: zipfile.ZipFile, data: dict, store: SeparationStore) -> None:
-    """Add the separations an old project file holds to `store`. One that isn't valid, whose stems aren't all
-    there, or whose stems aren't audio, is left out: it's as if it had never been made."""
-    section = data.get("separations")
-    entries = section.get("entries") if isinstance(section, dict) else None
-    members = set(archive.namelist())
-    for key, entry in (entries.items() if isinstance(entries, dict) else ()):
-        try:
-            separation = Separation.from_json(key, entry)
-        except ValueError:
-            continue
-        stems = {output: f"separations/{key}/{output}.wav" for output in separation.outputs}
-        if store.get(key) or not all(name in members for name in stems.values()):
-            continue
-        try:
-            store.put_from(separation, lambda output, stems=stems: archive.open(stems[output]))
-        except (NotAudio, soundfile.LibsndfileError, RuntimeError):
-            continue
+    return loads(text, path)

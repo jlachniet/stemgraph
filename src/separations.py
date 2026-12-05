@@ -131,20 +131,19 @@ class Separation:
 
     @classmethod
     def from_json(cls, key: str, data) -> "Separation":
-        """Raises ValueError if `data` isn't a valid separation, whatever it holds. A separation kept before stems
-        were FLAC has no gains: its stems are WAVs (see SeparationStore.get)."""
+        """Raises ValueError if `data` isn't a valid separation, whatever it holds."""
         if not KEY.fullmatch(key) or not isinstance(data, dict):
             raise ValueError("invalid separation")
         model, model_name, job, date = (data.get(name) for name in ("model", "model_name", "job", "date"))
         options, outputs = data.get("options"), data.get("outputs")
-        gains, credits = data.get("gains", {}), data.get("credits")
+        gains, credits = data.get("gains"), data.get("credits")
         if not all(isinstance(s, str) for s in (model, model_name, job, date)):
             raise ValueError("invalid separation")
         if not _str_dict(options) or not _str_dict(outputs) or not outputs:
             raise ValueError("invalid separation")
         if not all(OUTPUT_KEY.fullmatch(k) for k in outputs):
             raise ValueError("invalid separation")
-        if not isinstance(gains, dict) or (gains and set(gains) != set(outputs)):
+        if not isinstance(gains, dict) or set(gains) != set(outputs):
             raise ValueError("invalid separation")
         if not all(_positive(gain) for gain in gains.values()):
             raise ValueError("invalid separation")
@@ -213,19 +212,11 @@ class SeparationStore:
             return None
 
     def get(self, key: str) -> Separation | None:
-        """The separation with this key, if the store has it and all of its stems. One kept as WAVs, from before
-        stems were FLAC, is made FLAC first."""
+        """The separation with this key, if the store has it and all of its stems."""
         with self._lock:
             separation = self._manifest(key)
             if separation is None:
                 return None
-            if not separation.gains:
-                if not all(os.path.isfile(self._wav(key, output)) for output in separation.outputs):
-                    return None
-                try:
-                    separation = self._convert(separation)
-                except (soundfile.LibsndfileError, RuntimeError, OSError):
-                    return None
             if not all(os.path.isfile(self.path(key, output)) for output in separation.outputs):
                 return None
             return separation
@@ -290,19 +281,6 @@ class SeparationStore:
         self.finish(folder, separation)
         return separation, bad
 
-    def put_from(self, separation: Separation, read_output) -> None:
-        """Store a separation whose float stems come from elsewhere, such as a project file from before
-        separations were kept here: `read_output(output)` opens each as a binary file."""
-        folder = self.begin(separation.key)
-        try:
-            for output in separation.outputs:
-                with read_output(output) as source, open(os.path.join(folder, f"{output}.wav"), "wb") as target:
-                    shutil.copyfileobj(source, target, 1 << 20)
-            self.finish_download(folder, separation)
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise
-
     def set_credits(self, key: str, credits: int) -> None:
         """Record what MVSEP charged for a separation."""
         with self._lock:
@@ -314,32 +292,6 @@ class SeparationStore:
                 _write_json(os.path.join(self._dir(key), MANIFEST), separation.to_json())
             except OSError:
                 pass
-
-    # Separations kept before stems were FLAC.
-
-    def _wav(self, key: str, output: str) -> str:
-        return os.path.join(self._dir(key), f"{output}.wav")
-
-    def _convert(self, separation: Separation) -> Separation:
-        """Make a separation kept as WAVs FLAC, keeping when it was last used."""
-        key = separation.key
-        used = os.path.getmtime(self._dir(key))
-        folder = self.begin(key)
-        try:
-            gains = {}
-            for output in separation.outputs:
-                gains[output], _ = encode(self._wav(key, output), os.path.join(folder, f"{output}.flac"))
-            separation.gains = gains
-            self.finish(folder, separation)
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise
-        self.protected.discard(key)  # converting isn't using
-        try:
-            os.utime(self._dir(key), (used, used))
-        except OSError:
-            pass
-        return separation
 
     # Pending jobs: started on MVSEP (so paid for) but not yet downloaded.
 
@@ -538,11 +490,8 @@ class SeparationStore:
                 shutil.rmtree(path, ignore_errors=True)
 
     def upkeep(self) -> Evicted:
-        """What stemgraph does with the store when it starts: tidy it, make separations kept as WAVs FLAC, and
-        keep it within its limit."""
+        """What stemgraph does with the store when it starts: tidy it and keep it within its limit."""
         self.tidy()
-        for key, _, _ in self._entries():
-            self.get(key)  # converts one kept as WAVs
         return self.enforce()
 
 

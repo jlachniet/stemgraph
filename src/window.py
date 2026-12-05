@@ -431,15 +431,12 @@ class MainWindow(QMainWindow):
             self._open_path(path)
 
     def _open_path(self, path: str) -> None:
-        QApplication.setOverrideCursor(Qt.WaitCursor)  # an old project file's separations take a moment to add
         try:
-            graph, view = load(path, self.store, self.alignments)
+            graph, view = load(path)
         except (ProjectError, OSError) as error:
-            QApplication.restoreOverrideCursor()
             reason = error if isinstance(error, ProjectError) else (error.strerror or error)
             show_error(self, strings.CANT_OPEN.format(file=Path(path).name, reason=reason))
             return
-        QApplication.restoreOverrideCursor()
         self._show(graph, view, path)
         self._add_recent(path)
 

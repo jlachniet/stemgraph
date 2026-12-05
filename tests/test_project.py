@@ -1,16 +1,11 @@
 import json
 import os
-import zipfile
 
-import numpy as np
 import pytest
-import soundfile
 
-from alignments import Alignment, AlignmentStore
 from graph import Connection, Graph
 from project import (
     FORMAT,
-    PROJECT_MEMBER,
     VERSION,
     ProjectError,
     ViewState,
@@ -22,7 +17,6 @@ from project import (
     save,
     snapshot,
 )
-from separations import SeparationStore
 
 
 def sample(project_dir: str) -> Graph:
@@ -73,84 +67,6 @@ def test_a_file_that_is_not_json_is_not_a_project(tmp_path):
     path.write_bytes(bytes([0xFF, 0xFE]) + b" not a project")
     with pytest.raises(ProjectError):
         load(str(path))
-
-
-def test_a_zip_without_project_json_is_not_a_project(tmp_path):
-    path = tmp_path / "song.sgp"
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr("other.txt", "hi")
-    with pytest.raises(ProjectError):
-        load(str(path))
-
-
-# --- Project files from before they were JSON ---
-
-KEY_A, KEY_B, KEY_C = "a" * 64, "b" * 64, "c" * 64
-
-
-def separation_json(outputs: dict[str, str]) -> dict:
-    return {"model": "40", "model_name": "BS Roformer", "options": {"add_opt1": "81"}, "job": "job-1",
-            "date": "2026-12-04 12:00:00", "outputs": outputs}
-
-
-def old_project(path, separations: dict, stems: dict[str, float], alignments=None) -> None:
-    """A project file as they were: a zip of project.json, its separations' float WAVs and its alignments."""
-    data = json.loads(project_text(separations=separations))
-    if alignments is not None:
-        data["alignments"] = alignments
-    with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(PROJECT_MEMBER, json.dumps(data))
-        for name, value in stems.items():
-            wav = os.path.join(os.path.dirname(path), "stem.wav")
-            soundfile.write(wav, np.full((100, 2), value, "float32"), 44100, subtype="FLOAT")
-            archive.write(wav, name)
-
-
-def test_opening_an_old_project_file_keeps_its_separations_and_alignments(tmp_path):
-    path = str(tmp_path / "song.sgp")
-    old_project(path, {"entries": {KEY_A: separation_json({"vocals": "Vocals", "instrum": "Instrumental"})},
-                       "latest": {"2": KEY_A}},
-                {f"separations/{KEY_A}/vocals.wav": 0.25, f"separations/{KEY_A}/instrum.wav": 3.5},
-                {"entries": {KEY_B: {"speed": 1.0, "lag": -12.5, "sign": 1, "sure": True}}, "latest": {"3/1": KEY_B}})
-    store = SeparationStore(str(tmp_path / "store"))
-    alignments = AlignmentStore(str(tmp_path / "alignments.json"))
-    load(path, store, alignments)
-    separation = store.get(KEY_A)
-    assert separation.outputs == {"vocals": "Vocals", "instrum": "Instrumental"} and separation.job == "job-1"
-    assert os.listdir(os.path.join(store.folder, KEY_A)) == ["instrum.flac", "manifest.json", "vocals.flac"]
-    assert np.allclose(store.read(KEY_A, "vocals")[0], 0.25, atol=1e-7)
-    assert np.allclose(store.read(KEY_A, "instrum")[0], 3.5, atol=1e-6)  # past ±1, kept
-    assert AlignmentStore(alignments.path).get(KEY_B) == Alignment(1.0, -12.5, 1)
-
-    # Saving writes JSON, without them.
-    graph, view = load(path, store, alignments)
-    save(graph, view, path)
-    assert "separations" not in json.loads(open(path, encoding="utf-8").read())
-
-
-@pytest.mark.parametrize("separations", [
-    [],
-    {"entries": {"short": {}}},
-    {"entries": {KEY_C: {"model": 40}}},
-    {"entries": {KEY_C: {**separation_json({"../evil": "Evil"})}}},
-    {"entries": {KEY_C: separation_json({"vocals": "Vocals"})}},  # its stem isn't in the file
-])
-def test_an_old_project_file_opens_without_separations_it_cannot_keep(tmp_path, separations):
-    path = str(tmp_path / "song.sgp")
-    old_project(path, separations, {})
-    store = SeparationStore(str(tmp_path / "store"))
-    load(path, store)
-    assert store.usage().count == 0
-
-
-def test_an_old_project_file_opens_without_separations_whose_stems_are_not_audio(tmp_path):
-    path = str(tmp_path / "song.sgp")
-    old_project(path, {"entries": {KEY_A: separation_json({"vocals": "Vocals"})}}, {})
-    with zipfile.ZipFile(path, "a") as archive:
-        archive.writestr(f"separations/{KEY_A}/vocals.wav", "not audio")
-    store = SeparationStore(str(tmp_path / "store"))
-    load(path, store)
-    assert store.usage().count == 0 and os.listdir(store.folder) == []
 
 
 def test_audio_paths_are_relative_in_file(tmp_path):
@@ -369,15 +285,6 @@ def test_subtract_match_level_round_trips_and_checked_is_not_saved():
     graph.set_value(subtract.id, "match", "off")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
     assert loaded.nodes[subtract.id].values == {"match": "off"} and not loaded.nodes[subtract.id].is_on("match")
-
-
-def test_auto_with_settings_of_its_own_loads_as_the_choice_it_stood_for():
-    node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"polarity": "keep"}}  # from before Auto hid it
-    loaded, _ = loads(project_text(nodes=[node]), ".")
-    assert loaded.nodes[1].values == {"alignment": "drift", "polarity": "keep"}
-    node["values"] = {"alignment": "", "drift": "", "whiten": ""}  # nothing of its own
-    loaded, _ = loads(project_text(nodes=[node]), ".")
-    assert loaded.nodes[1].choice("alignment") == "drift" and loaded.nodes[1].values.get("alignment", "") == ""
 
 
 def test_rejects_unknown_alignment():

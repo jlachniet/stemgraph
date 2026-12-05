@@ -154,23 +154,6 @@ def test_a_separation_missing_a_stem_is_not_found(tmp_path):
     assert store.get(KEY_A) is None
 
 
-def test_a_separation_kept_as_wavs_becomes_flac_keeping_when_it_was_used(tmp_path):
-    store = SeparationStore(str(tmp_path / "store"))
-    folder = os.path.join(store.folder, KEY_A)
-    os.makedirs(folder)
-    y = network_like(1.5)
-    float_wav(os.path.join(folder, "vocals.wav"), y)
-    old = separation(KEY_A, {"vocals": "Vocals"}).to_json()
-    del old["gains"]
-    with open(os.path.join(folder, MANIFEST), "w", encoding="utf-8") as file:
-        json.dump(old, file)
-    os.utime(folder, (1000, 1000))
-    found = store.get(KEY_A)
-    assert found and found.gains and sorted(os.listdir(folder)) == [MANIFEST, "vocals.flac"]
-    assert os.path.getmtime(folder) == 1000 and KEY_A not in store.protected
-    assert np.max(np.abs(store.read(KEY_A, "vocals")[0] - y)) <= found.gains["vocals"] / FULL_SCALE
-
-
 def test_pending_jobs_are_remembered(tmp_path):
     store = SeparationStore(str(tmp_path / "store"))
     assert store.pending(KEY_A) is None
@@ -313,7 +296,7 @@ def test_tidying_deletes_old_unfinished_downloads_only(tmp_path):
     assert not os.path.exists(old) and os.path.exists(recent) and store.get(KEY_A)
 
 
-def test_upkeep_converts_tidies_and_keeps_within_the_limit(tmp_path):
+def test_upkeep_tidies_and_keeps_within_the_limit(tmp_path):
     trash = Trash(tmp_path / "bin")
     store = filled(tmp_path, 1, trash)
     leftover = store.begin(KEY_A)
@@ -366,20 +349,3 @@ def test_a_damaged_alignments_file_holds_nothing(tmp_path, text):
     store.use(KEY_B, Alignment(1.0, 6, 1))
     store.save()
     assert AlignmentStore(str(path)).get(KEY_B) == Alignment(1.0, 6, 1)
-
-
-@pytest.mark.parametrize("data", [
-    {"entries": {KEY_A: {"speed": 0, "lag": 0, "sign": 1, "sure": True}}},
-    {"entries": {KEY_A: {"speed": 1, "lag": float("nan"), "sign": 1, "sure": True}}},
-    {"entries": {KEY_A: {"speed": 1, "lag": 0, "sign": 2, "sure": True}}},
-    {"entries": {KEY_A: {"speed": 1, "lag": 0, "sign": True, "sure": True}}},
-    {"entries": {KEY_A: {"speed": 1, "lag": "0", "sign": 1, "sure": True}}},
-    {"entries": {KEY_A: {"speed": 1, "lag": 0, "sign": 1}}},
-    {"entries": {"short": {"speed": 1, "lag": 0, "sign": 1, "sure": True}}},
-    {"entries": []},
-    [],
-])
-def test_invalid_alignments_from_a_project_file_are_left_out(data):
-    store = AlignmentStore()
-    store.add_from_project(data)
-    assert store.get(KEY_A) is None and store.get("short") is None
