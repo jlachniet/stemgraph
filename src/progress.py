@@ -31,8 +31,9 @@ LOG_COLORS = {
     build.INFO: TEXT.name(),
     build.WARNING: "#ffca16",  # amber-11 (Radix dark)
     build.ERROR: "#ff9592",    # red-11 (Radix dark)
-    build.DONE: "#3dd68c",     # green-11 (Radix dark)
+    build.DONE: TEXT.name(),   # but its "Done." is DONE_COLOR
 }
+DONE_COLOR = "#71d083"  # grass-11 (Radix dark), like the Build button and Outputs: a yellower green than green-11
 LOG_STYLE = f"""
 QPlainTextEdit {{
     background: {FIELD_BACKGROUND}; color: {TEXT.name()};
@@ -280,7 +281,10 @@ class ProgressDialog(QDialog):
 
     def _logged(self, kind: str, text: str) -> None:
         color = LOG_COLORS[kind]
-        self.log.appendHtml(f'<span style="color:{color}; white-space:pre-wrap">{html.escape(text)}</span>')
+        done = strings.LOG_DONE if kind == build.DONE and text.startswith(strings.LOG_DONE) else ""
+        head = f'<span style="color:{DONE_COLOR}">{html.escape(done)}</span>' if done else ""
+        self.log.appendHtml(f'<span style="color:{color}; white-space:pre-wrap">{head}'
+                            f'{html.escape(text[len(done):])}</span>')
 
     def _clipping(self, peaks: list) -> None:
         gain = ask_about_clipping(self, [tuple(item) for item in peaks], self.thread.plan.export.floating)

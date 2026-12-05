@@ -241,8 +241,12 @@ def test_progress_window_shows_steps_log_and_done(qapp, tmp_path):
     assert dialog.log.toPlainText().splitlines() == [
         "Loading song.wav", "Preparing Vocals.flac", "Checking levels", "Writing Vocals.flac",
         f"Done. Wrote 1 file to {out}."]
-    last = dialog.log.document().lastBlock().begin().fragment().charFormat()
-    assert last.foreground().color().name() == "#3dd68c"  # green, so the end stands out
+    block = dialog.log.document().lastBlock().begin()
+    done = block.fragment()
+    block += 1
+    rest = block.fragment()
+    assert done.text() == strings.LOG_DONE and done.charFormat().foreground().color().name() == progress.DONE_COLOR
+    assert rest.text() == f" Wrote 1 file to {out}." and rest.charFormat().foreground().color() == progress.TEXT
     assert not dialog.open_button.isHidden() and not dialog.close_button.isHidden()
     assert dialog.cancel_button.isHidden()
     assert os.listdir(out) == ["Vocals.flac"]

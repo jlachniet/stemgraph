@@ -535,8 +535,9 @@ LOG_CHARGED_ONE = "MVSEP charged 1 credit for {source}."
 LOG_SEPARATION_LEFT_RUNNING = ("MVSEP is still processing {source}. The next build will use its result, at no further "
                                "cost.")
 LOG_CANCELLED = "Cancelled. No files were written."
-LOG_DONE_ONE = "Done. Wrote 1 file to {folder}."
-LOG_DONE_MANY = "Done. Wrote {count} files to {folder}."
+LOG_DONE = "Done."  # starts the last line of a build that finished; only it is green
+LOG_DONE_ONE = LOG_DONE + " Wrote 1 file to {folder}."
+LOG_DONE_MANY = LOG_DONE + " Wrote {count} files to {folder}."
 CANT_WRITE_FILE = "Couldn't write {file}: {reason}."
 CANT_ENCODE = "Couldn't encode {file}: {reason}."
 
