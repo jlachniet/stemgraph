@@ -92,6 +92,18 @@ def test_pay_and_build_is_enabled_only_after_a_countdown(qapp):
     assert dialog.result() == PaidDialog.Accepted
 
 
+def test_what_may_turn_out_shorter_is_shown_as_the_most_it_can_cost(qapp):
+    aligned = build.PaidJob("Song aligned", "BS Roformer", 380.0, 6, exact=False)
+    dialog = checked(qapp, PaidDialog(None, plan_with(aligned, DRUMS), "key", returning(RICH)))
+    labels = [label.text() for label in dialog.findChildren(type(dialog.total))]
+    assert "up to 6:20" in labels and "up to 6" in labels and "1:01" in labels
+    assert dialog.total.text() == "Total: up to 7 credits (approximately $0.12)"
+    assert dialog.note.text() == strings.PAID_AT_MOST_NOTE
+
+    dialog = checked(qapp, PaidDialog(None, plan_with(SONG, DRUMS), "key", returning(RICH)))
+    assert dialog.total.text() == "Total: 7 credits (approximately $0.12)" and dialog.note is None
+
+
 def test_one_credit_is_singular(qapp):
     dialog = PaidDialog(None, plan_with(build.PaidJob("Song", "M", 10.0, 1)), "key", returning(RICH))
     assert dialog.total.text() == "Total: 1 credit (approximately $0.02)"

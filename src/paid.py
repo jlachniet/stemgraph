@@ -28,12 +28,18 @@ def length_text(seconds: float) -> str:
     return strings.PAID_LENGTH_VALUE.format(minutes=total // 60, seconds=total % 60)
 
 
-def total_text(credits: int) -> str:
-    """What a build costs in credits, and about what that is in US dollars (at mvsep.CREDIT_PRICE)."""
+def total_text(credits: int, exact: bool = True) -> str:
+    """What a build costs in credits, or at most if not `exact`, and about what that is in US dollars (at
+    mvsep.CREDIT_PRICE)."""
     money = dollars(credits * mvsep.CREDIT_PRICE)
     if credits == 1:
-        return strings.PAID_TOTAL_ONE.format(money=money)
-    return strings.PAID_TOTAL.format(credits=credits, money=money)
+        return (strings.PAID_TOTAL_ONE if exact else strings.PAID_TOTAL_AT_MOST_ONE).format(money=money)
+    return (strings.PAID_TOTAL if exact else strings.PAID_TOTAL_AT_MOST).format(credits=credits, money=money)
+
+
+def at_most(text: str, exact: bool) -> str:
+    """`text`, a length or a cost, marked as the most it can be unless `exact`."""
+    return text if exact else strings.PAID_AT_MOST.format(value=text)
 
 
 class PaidDialog(QDialog):
@@ -54,12 +60,19 @@ class PaidDialog(QDialog):
         layout.setSpacing(MARGIN)
         layout.addWidget(QLabel(strings.PAID_INTRO))
         layout.addLayout(self._table())
-        self.total = QLabel(total_text(plan.credits))
+        # Only jobs still to pay for decide whether the total is exact: one already paid adds nothing to it.
+        exact = all(job.exact for job in plan.paid if not job.resumed)
+        self.total = QLabel(total_text(plan.credits, exact))
         self.total.setWordWrap(True)
         font = self.total.font()
         font.setBold(True)
         self.total.setFont(font)
         layout.addWidget(self.total)
+        self.note = None
+        if not exact:
+            self.note = QLabel(strings.PAID_AT_MOST_NOTE)
+            self.note.setWordWrap(True)
+            layout.addWidget(self.note)
         layout.addWidget(QLabel(strings.PAID_UPLOAD))
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -95,8 +108,9 @@ class PaidDialog(QDialog):
             label.setFont(font)
             grid.addWidget(label, 0, column, Qt.AlignRight if column >= 2 else Qt.AlignLeft)
         for row, job in enumerate(self.plan.paid, start=1):
-            credits = strings.PAID_ALREADY_PAID if job.resumed else str(job.credits)
-            for column, text in enumerate((job.source, job.model, length_text(job.seconds), credits)):
+            credits = strings.PAID_ALREADY_PAID if job.resumed else at_most(str(job.credits), job.exact)
+            length = at_most(length_text(job.seconds), job.exact)
+            for column, text in enumerate((job.source, job.model, length, credits)):
                 label = QLabel(text)
                 label.setTextFormat(Qt.PlainText)
                 grid.addWidget(label, row, column, Qt.AlignRight if column >= 2 else Qt.AlignLeft)

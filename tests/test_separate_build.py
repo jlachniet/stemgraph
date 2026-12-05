@@ -12,6 +12,8 @@ import soundfile
 
 import audio
 import build
+import drift
+import fast_drift
 import formats
 import mvsep
 import strings
@@ -286,6 +288,87 @@ def test_the_plan_lists_what_each_separation_costs_at_most(tmp_path, models, cac
     plan = make_plan(g, models, cache, has_key=True)
     assert plan.paid == [build.PaidJob("Song", models.model("40").name, 121.0, 2)]
     assert plan.credits == 2
+
+
+def aligned_graph(tmp_path, models, alignment: str = "", mode: str = "", frames=4410, stem_frames=4410):
+    """Song and Stem → Align (Stem to Song) → Separate → Output."""
+    g = Graph()
+    song = add_input(g, tone(tmp_path / "song.wav", frames), "Song")
+    stem = add_input(g, tone(tmp_path / "stem.wav", stem_frames, seed=2), "Stem")
+    align = g.add_node("align", 300, 0).id
+    g.set_value(align, "alignment", alignment)
+    g.set_value(align, "drift", mode)
+    g.connect(song, 0, align, 0)
+    g.connect(stem, 0, align, 1)
+    separate = add_separate(g, models, None)
+    g.connect(align, 0, separate, 0)
+    add_output(g, "Vocals", separate, 0)
+    return g
+
+
+@pytest.mark.parametrize("alignment, mode, longest", [
+    ("correlation", "", audio.longest_aligned),
+    ("drift", "", fast_drift.longest_aligned),
+    ("drift", "exhaustive", drift.longest_aligned),
+])
+def test_a_separation_after_an_align_is_paid_for_at_the_longest_the_alignment_can_make_it(
+        tmp_path, models, cache, alignment, mode, longest):
+    # Aligned, the stem can start as late as the song's end: longer than either.
+    g = aligned_graph(tmp_path, models, alignment, mode, frames=44100 * 50, stem_frames=44100 * 40)
+    [job] = make_plan(g, models, cache, has_key=True).paid
+    assert job.seconds == longest(44100 * 40, 44100 * 50) / 44100 and job.seconds > 89
+    assert job.credits == 1 and not job.exact
+
+
+def test_a_separation_after_a_subtract_is_paid_for_at_the_longest_its_aligned_minus_can_make_it(tmp_path, models,
+                                                                                               cache):
+    g = Graph()
+    song = add_input(g, tone(tmp_path / "song.wav", 44100 * 50), "Song")
+    stem = add_input(g, tone(tmp_path / "stem.wav", 44100 * 40, seed=2), "Stem")
+    subtract = g.add_node("subtract", 300, 0).id
+    g.set_value(subtract, "alignment", "correlation")
+    g.connect(song, 0, subtract, 0)
+    g.connect(stem, 0, subtract, 1)
+    separate = add_separate(g, models, None)
+    g.connect(subtract, 0, separate, 0)
+    add_output(g, "Vocals", separate, 0)
+    other = add_separate(g, models, None)
+    g.connect(subtract, 1, other, 0)  # what was subtracted: the aligned stem
+    add_output(g, "Removed", other, 0, y=100)
+    longest = audio.longest_aligned(44100 * 40, 44100 * 50) / 44100
+    assert [(job.seconds, job.exact) for job in make_plan(g, models, cache, has_key=True).paid] == [
+        (longest, False), (longest, False)]
+
+    g.set_value(subtract, "align", "off")  # nothing moves: as long as the longer input, exactly
+    assert [(job.seconds, job.exact) for job in make_plan(g, models, cache, has_key=True).paid] == [
+        (50.0, True), (40.0, True)]
+
+
+def test_audio_that_may_turn_out_too_long_for_mvsep_is_paid_for_at_its_limit(tmp_path, models, cache,
+                                                                            monkeypatch):
+    g = aligned_graph(tmp_path, models, "correlation", frames=44100 * 50, stem_frames=44100 * 40)
+    monkeypatch.setattr(build, "MAX_MINUTES", 1)  # the longest it can be is past it, but it may not be
+    [job] = make_plan(g, models, cache, has_key=True).paid
+    assert job.seconds == 60.0 and job.credits == 1
+
+
+def test_a_separation_of_audio_aligned_past_the_references_end_costs_what_was_confirmed(tmp_path, models, cache,
+                                                                                       fake):
+    # The stem starts with the song's last 5 seconds, so aligned it ends 2:05 in, past either file's 1:05.
+    g = aligned_graph(tmp_path, models, "correlation")
+    song = np.random.default_rng(1).uniform(-0.5, 0.5, (44100 * 65, 2)).astype(np.float32)
+    rest = np.random.default_rng(2).uniform(-0.5, 0.5, (44100 * 60, 2)).astype(np.float32)
+    soundfile.write(tmp_path / "song.wav", song, 44100, subtype="FLOAT")
+    soundfile.write(tmp_path / "stem.wav", np.concatenate((song[-44100 * 5:], rest)), 44100, subtype="FLOAT")
+    align = next(n.id for n in g.nodes.values() if n.type_key == "align")
+    g.set_value(align, "precision", "whole_sample")
+    plan = make_plan(g, models, cache, has_key=True)
+    assert plan.credits == 2  # 2:10 at most
+    os.makedirs(tmp_path / "out")
+    ok, _, lines = run(plan, tmp_path / "out", fake)
+    assert ok, lines
+    [job] = fake.jobs.values()
+    assert len(job["data"]) == 44100 * 125
 
 
 def test_nodes_separating_the_same_audio_the_same_way_share_one_separation(tmp_path, models, cache):

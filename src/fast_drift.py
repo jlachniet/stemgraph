@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from audio import Cancelled, _fast_length, _parallel
-from drift import MAX_DRIFT, drift_geometry, speed_soxr
+from drift import MAX_DRIFT, drift_geometry, speed_soxr, warped_length
 
 # A: envelopes
 HOP = 256             # frames per envelope frame of the fine envelope search
@@ -90,6 +90,23 @@ def find_speed_and_offset_fast(x: np.ndarray, reference: np.ndarray, phat: bool,
     Raises Cancelled if `cancelled` returns True while it runs.
     """
     return _estimate(x, reference, phat, cancelled)[:4]
+
+
+def longest_aligned(frames: int, reference_frames: int) -> int:
+    """The longest drift.warp's output can be at a speed and lag find_speed_and_offset_fast finds for x of `frames`
+    frames against a reference of `reference_frames`.
+
+    Unlike the exhaustive search's, this isn't guaranteed by construction: it follows from how far each stage can
+    move x's first frame from where the last one put it. Stage A's candidates have x overlapping the reference, to
+    within the fine search's reach and an envelope frame either side, at a speed within MAX_DRIFT. Stage B, run
+    twice, moves each window's lag at most REACH_B, and its line, carried from the windows to x's start at a speed
+    within WIDEST·MAX_DRIFT of 1, up to (1 + WIDEST)·MAX_DRIFT·frames more each time. Stage C moves it at most
+    REACH_C. The pivot moves x's first frame at most MAX_DRIFT·frames either way. At speed 1, _lag_only's lag
+    overlaps the reference and C moves it at most REACH_C."""
+    envelope = (COARSE + math.ceil(1.5 * COARSE) + 4) * HOP
+    lines = 2 * (REACH_B + (1 + WIDEST) * MAX_DRIFT * frames)
+    start = reference_frames + envelope + lines + REACH_C + 2 * MAX_DRIFT * frames
+    return warped_length(frames, start, WIDEST * MAX_DRIFT)
 
 
 def _estimate(x, reference, phat, cancelled) -> tuple[float, float, int, bool, str]:

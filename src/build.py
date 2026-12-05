@@ -134,9 +134,10 @@ class PaidJob:
 
     source: str                                     # what is separated: "Song"
     model: str                                      # the model's name
-    seconds: float                                  # how long the audio is, at most
-    credits: int                                    # what it costs; 0 if an earlier build already paid
+    seconds: float                                  # how long the audio is, or at most if not `exact`
+    credits: int                                    # what it costs, at most; 0 if an earlier build already paid
     resumed: bool = False                           # an earlier build's job, still running or not downloaded
+    exact: bool = True                              # False if the audio may turn out shorter (see _Recipes.frames)
 
 
 @dataclass
@@ -433,7 +434,7 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
 
 _file_hashes: dict[tuple, str] = {}  # (file key, size, modification time) -> sha256 of the file's contents
 _measured: dict[str, int] = {}  # separation key -> the length its audio turned out to be, in frames, when longer
-#                                 than its sources were (see _submit), so that the next build prices it at that
+#                                 than planned for (see _submit), so that the next build prices it at that
 
 
 def file_hash(path: str) -> str:
@@ -511,14 +512,49 @@ class _Recipes:
             self.keys[node_id] = hashlib.sha256(text.encode()).hexdigest()
         return self.keys[node_id]
 
-    def frames(self, node_id: int, output: int) -> int:
-        """How long a node's output can be, in frames at the project's rate. A processing node's output is as long
-        as its longest source (an Align's, moved later, may be longer: see _measured)."""
+    def frames(self, node_id: int, output: int) -> tuple[int, bool]:
+        """The longest a node's output can be, in frames at the project's rate, and whether that is exactly how
+        long it is. An alignment can move audio later, past the end of what it's aligned to, by as much as only
+        running it tells (see _aligned), so what it feeds is counted at the longest it can be. Any other node's
+        output is as long as its longest source; a separation's stems are taken to be as long as what was sent,
+        which MVSEP doesn't promise (see _submit)."""
         node = self.graph.nodes[node_id]
         if node.type_key == "input":
             _, file_rate, _, frames = self._input(node)
-            return audio.resampled_length(frames, file_rate, self.rate)
-        return max((self.frames(*source) for source in _feeds(self.graph, node_id, output)), default=0)
+            return audio.resampled_length(frames, file_rate, self.rate), True
+        if node.type_key == "align":
+            return self._aligned(node, self.graph.output_input(node_id, output))
+        if node.type_key == "subtract":
+            if output >= 1:
+                return self._subtracted(node, self.graph.output_input(node_id, output))
+            minuses = [c.dst_input for c in self.graph.sources(node_id) if c.dst_input >= node.type.fixed_inputs]
+            parts = [self._fed(node_id, 0), *(self._subtracted(node, index) for index in minuses)]
+        else:
+            parts = [self.frames(*source) for source in _feeds(self.graph, node_id, output)]
+        return max((frames for frames, _ in parts), default=0), all(exact for _, exact in parts)
+
+    def _fed(self, node_id: int, index: int) -> tuple[int, bool]:
+        """frames() of what feeds a node's input, or (0, True) if nothing does."""
+        source = self.feeds.get((node_id, index))
+        return self.frames(*source) if source else (0, True)
+
+    def _aligned(self, node: Node, index: int) -> tuple[int, bool]:
+        """frames() of the audio on an Align's or Subtract's input `index`, aligned to the one on its first input,
+        by the node's Alignment and Drift mode: the longest the search it uses can make it."""
+        frames, _ = self._fed(node.id, index)
+        reference, _ = self._fed(node.id, 0)
+        if node.choice("alignment") != DRIFT:
+            return audio.longest_aligned(frames, reference), False
+        if node.choice("drift") == EXHAUSTIVE:
+            return drift.longest_aligned(frames, reference), False
+        return fast_drift.longest_aligned(frames, reference), False
+
+    def _subtracted(self, node: Node, index: int) -> tuple[int, bool]:
+        """frames() of what a Subtract takes away for the minus on input `index`: aligned unless the node says not
+        to (matching its level doesn't change its length)."""
+        if node.is_on("align"):
+            return self._aligned(node, index)
+        return self._fed(node.id, index)
 
 
 def separation_key(graph: Graph, node_id: int) -> str | None:
@@ -557,7 +593,7 @@ def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int
         model_name = node.values.get("model_name") or model_id
         try:
             key = recipes.key(node.id)
-            frames = max(recipes.frames(*feeds[(node.id, 0)]), _measured.get(key, 0))
+            frames, exact = recipes.frames(*feeds[(node.id, 0)])
         except _Unknown:
             continue  # its input isn't connected, or an input file can't be read: already reported
         source = _describe(graph, *feeds[(node.id, 0)])
@@ -590,19 +626,25 @@ def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int
         for index in connected:
             if node.outputs[index][0] not in produced:
                 problems.append(strings.SEPARATE_OUTPUT_GONE.format(model=model.name, output=node.outputs[index][1]))
+        if key in _measured and _measured[key] > frames:
+            frames = _measured[key]
+        if not exact:
+            # It may turn out shorter, so it's only refused for MVSEP's limits once it's known (see _submit): the
+            # most it can cost is what audio at those limits would.
+            frames = min(frames, _largest_sendable(recipes.rate))
         seconds = frames / recipes.rate
         pending = cache.store.pending(key) if cache and cache.store else None
         separate = SeparateNode(key, pending=pending, model=model, chosen=chosen)
         separates[node.id] = by_key[key] = separate
         if pending:
-            paid.append(PaidJob(source, model.name, seconds, 0, resumed=True))
+            paid.append(PaidJob(source, model.name, seconds, 0, resumed=True, exact=exact))
             continue
         needs_key = needs_key or not has_key
-        problem = _too_large(source, frames, recipes.rate)
+        problem = _too_large(source, frames, recipes.rate) if exact else None
         if problem:
             problems.append(problem)
         separate.credits = mvsep.credits(model, chosen, seconds)
-        paid.append(PaidJob(source, model.name, seconds, separate.credits))
+        paid.append(PaidJob(source, model.name, seconds, separate.credits, exact=exact))
     if needs_key:
         problems.append(strings.SEPARATE_NO_KEY)
     return separates, paid
@@ -615,6 +657,11 @@ def _too_large(source: str, frames: int, rate: int) -> str | None:
     if frames * audio.CHANNELS * 4 + WAV_HEADER > MAX_MEGABYTES * 1_000_000:
         return strings.SEPARATE_TOO_BIG.format(source=source, size=MAX_MEGABYTES)
     return None
+
+
+def _largest_sendable(rate: int) -> int:
+    """The most frames MVSEP takes as a 32-bit float stereo WAV (see _too_large)."""
+    return min(MAX_MINUTES * 60 * rate, (MAX_MEGABYTES * 1_000_000 - WAV_HEADER) // (audio.CHANNELS * 4))
 
 
 def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
@@ -1173,7 +1220,9 @@ def _encode(file_name: str, export: formats.Export, rate: int):
 
 def _submit(source: tuple, separate: SeparateNode, name: str, labels: dict[str, str]):
     """Write the audio to separate to a temporary WAV and queue it to be sent to MVSEP, unless it would cost more
-    than the user confirmed: its length was estimated, and some processing (an Align) can make it longer."""
+    than the user confirmed. It was confirmed at the longest it could be (see _Recipes.frames), which it can pass
+    only if a separation before it returned stems longer than what was sent, or a fast drift search moved audio
+    further than its stages' reach (see fast_drift.longest_aligned)."""
     def action(ctx: Context) -> list:
         samples = ctx.store[source]
         model, chosen = separate.model, separate.chosen

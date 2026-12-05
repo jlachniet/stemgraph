@@ -94,6 +94,27 @@ def test_warp_output_is_the_warp_shifted_and_ends_with_the_file(speed, lag):
     assert y.shape == expected.shape and np.allclose(y, expected, rtol=0, atol=1e-11)
 
 
+@pytest.mark.parametrize("frames, reference_frames", [(1, 1), (3000, 500), (500, 3000), (100000, 70000)])
+def test_longest_aligned_bounds_the_latest_slowest_warp_the_search_can_choose(frames, reference_frames):
+    x = np.random.default_rng(33).uniform(-1, 1, (frames, 2))
+    _, first, _ = drift.drift_geometry(frames)
+    lag = reference_frames - 1 - first  # the latest the search goes: the warp's first frame meets the reference's last
+    longest = drift.longest_aligned(frames, reference_frames)
+    for speed in [1 - drift.MAX_DRIFT, 1.0, 1 + drift.MAX_DRIFT]:
+        assert len(drift.warp(x, speed, lag)) <= longest
+        assert len(drift.warp_soxr(x, speed, lag, "HQ")) <= longest
+    assert longest - len(drift.warp(x, 1 - drift.MAX_DRIFT, lag)) <= drift.DRIFT_PAD + 3e-3 * frames + 8
+
+
+def test_audio_aligned_past_the_references_end_is_no_longer_than_longest_aligned():
+    rng = np.random.default_rng(34)
+    reference = smooth_noise(rng, 20000)
+    x = np.concatenate((reference[-3000:], smooth_noise(rng, 17000)))  # starts with the reference's end
+    y, _, lag, sign = drift.align(x, reference, False)
+    assert sign == 1 and abs(lag - 17000) < 1
+    assert 37000 <= len(y) <= drift.longest_aligned(20000, 20000)
+
+
 # --- Bounds ---
 
 

@@ -398,8 +398,13 @@ PAID_LENGTH = "Length"
 PAID_CREDITS = "Credits"
 PAID_LENGTH_VALUE = "{minutes}:{seconds:02d}"
 PAID_ALREADY_PAID = "already paid"  # an MVSEP job an earlier build started, picked up again
+PAID_AT_MOST = "up to {value}"  # a length or cost that may turn out lower, as after an Align
 PAID_TOTAL = "Total: {credits} credits (approximately {money})"
 PAID_TOTAL_ONE = "Total: 1 credit (approximately {money})"
+PAID_TOTAL_AT_MOST = "Total: up to {credits} credits (approximately {money})"
+PAID_TOTAL_AT_MOST_ONE = "Total: up to 1 credit (approximately {money})"
+PAID_AT_MOST_NOTE = ('Aligning can make audio longer, by as much as only the build finds out, so "up to" is the most '
+                     "it can cost. MVSEP charges for the length the audio turns out to be.")
 PAID_UPLOAD = "Your audio will be uploaded to MVSEP."
 PAID_CHECKING = "Checking your MVSEP account…"
 PAID_BALANCE = "Your MVSEP balance: {credits} credits."

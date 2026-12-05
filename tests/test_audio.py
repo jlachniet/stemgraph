@@ -393,6 +393,15 @@ def test_find_offset_reaches_both_extreme_lags(phat, frames, reference_frames):
     assert audio.find_offset(x, reference, phat) == (-(frames - 1), 1)
 
 
+@pytest.mark.parametrize("frames, reference_frames", [(5, 9), (9, 5), (1, 7), (7, 1), (1, 1)])
+def test_longest_aligned_is_how_long_the_latest_lag_makes_a_file(frames, reference_frames):
+    x, reference = np.zeros((frames, 2)), np.zeros((reference_frames, 2))
+    x[0], reference[-1] = 1, 1
+    lag, _ = audio.find_offset(x, reference, False)
+    assert len(audio.shift(x, lag)) == audio.longest_aligned(frames, reference_frames)
+    assert len(audio.shift(x, lag - 0.5)) <= audio.longest_aligned(frames, reference_frames)
+
+
 @pytest.mark.parametrize("phat", [True, False])
 @pytest.mark.parametrize("frames, reference_frames", [(13, 29), (29, 13), (16, 16), (13, 30)])
 def test_find_offset_beats_a_brute_force_search(phat, frames, reference_frames):

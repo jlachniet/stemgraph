@@ -55,6 +55,20 @@ def test_finds_a_drifted_part_of_a_longer_mix():
     assert mapping_error(len(stem), found_speed, found_lag, speed, lag) < 0.02
 
 
+def test_a_stem_aligned_past_the_mixs_end_is_no_longer_than_longest_aligned():
+    """A stem that starts in the mix's last few seconds, so that aligned it runs on past the mix's end."""
+    rng = np.random.default_rng(2)
+    stem = music(rng, 12)
+    speed, lag = 1 + 6e-4, 8 * RATE + 0.5
+    mix = music(rng, 12, notes=30)
+    placed = drift.warp_soxr(stem, speed, lag, "VHQ")
+    mix += placed[:len(mix)]
+    found_speed, found_lag, sign, confident = fast_drift.find_speed_and_offset_fast(stem, mix, False)
+    assert sign == 1
+    y = drift.warp(stem, found_speed, found_lag)
+    assert len(stem) + 7 * RATE < len(y) <= fast_drift.longest_aligned(len(stem), len(mix))
+
+
 def test_a_copy_without_drift_lines_up_as_found_without_rounding():
     """Neither the speed nor the lag is rounded to 1 or a whole lag: they're what the maximisation found, which for
     a copy without drift is a hair from them."""

@@ -994,6 +994,12 @@ def _slope_norms(a: np.ndarray, cancelled) -> np.ndarray:
     return norms
 
 
+def longest_aligned(frames: int, reference_frames: int) -> int:
+    """The longest `shift`'s output can be for `frames` frames moved by a lag find_offset finds against a reference
+    of `reference_frames`: its lags all overlap the reference, so x moves at most reference_frames − 1 later."""
+    return frames + max(reference_frames - 1, 0)
+
+
 def shift(x: np.ndarray, lag: float, cancelled: Callable[[], bool] | None = None) -> np.ndarray:
     """`x` moved `lag` frames later (earlier if negative).
 
