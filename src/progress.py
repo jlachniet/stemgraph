@@ -1,16 +1,31 @@
 """The build progress window: the current step, "Step 3/7" with what the build is waiting on ("Step 3/7 ·
-uploading to MVSEP"), and a log. The build runs on a background thread."""
+uploading to MVSEP"), and a log. The build runs on a background thread. Before the files are written, it asks what
+to do about any that would clip."""
 
 import html
+import math
 import threading
 
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 import build
 import strings
-from editor import FIELD_BACKGROUND, FIELD_BORDER, TEXT
+from editor import FIELD_BACKGROUND, FIELD_BORDER, FIELD_STYLE, GRID, MENU_HEADING, PAID, TEXT
 
 LOG_COLORS = {
     build.INFO: TEXT.name(),
@@ -26,6 +41,129 @@ QPlainTextEdit {{
 """
 MARGIN = 16
 TOP_MARGIN = 8  # the title bar already sets the dialog's contents apart
+COLUMN_GAP = 24
+CLIP_ROWS = 8  # a longer list of clipping files scrolls
+MAX_TURN_DOWN = 60.0  # dB
+
+
+def turn_down_default(peak: float) -> float:
+    """What the clipping prompt suggests turning every file down by, for a loudest peak of `peak` dBFS: the whole dB
+    that brings it to 0 dBFS or below (2.96 dB gives 3). Rounded first, so that 3.0000000001 dB still gives 3."""
+    return float(min(MAX_TURN_DOWN, math.ceil(round(peak, 6))))
+
+
+def _signed(db: float) -> str:
+    """"+0.50", "−0.04"."""
+    return f"{db:+.2f}".replace("-", "−")
+
+
+class ClipDialog(QDialog):
+    """Lists the files that would clip, with their peaks, and asks how far to turn every file down. Turn Down is the
+    default; Let Clip writes them as they are; Cancel (and Esc) cancels the build."""
+
+    LET_CLIP = 2  # the result of Let Clip; Accepted is Turn Down
+
+    def __init__(self, parent, peaks: list[tuple[str, float]], floating: bool) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(strings.CLIP_TITLE)
+        self.loudest = max(peak for _, peak in peaks)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN)
+        layout.setSpacing(MARGIN)
+        if floating:
+            intro = strings.CLIP_ONE_FLOAT if len(peaks) == 1 else strings.CLIP_MANY_FLOAT
+        else:
+            intro = strings.CLIP_ONE if len(peaks) == 1 else strings.CLIP_MANY
+        layout.addWidget(QLabel(intro))
+        layout.addWidget(self._list(peaks))
+        if floating:
+            note = QLabel(strings.CLIP_FLOAT_NOTE)
+            note.setWordWrap(True)
+            layout.addWidget(note)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(QLabel(strings.CLIP_GAIN_CAPTION))
+        self.gain = QDoubleSpinBox()
+        self.gain.setStyleSheet(FIELD_STYLE)
+        self.gain.setFixedHeight(GRID)
+        self.gain.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        self.gain.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.gain.setRange(0.0, MAX_TURN_DOWN)
+        self.gain.setDecimals(1)
+        self.gain.setSingleStep(1.0)
+        self.gain.setSuffix(strings.DB_SUFFIX)
+        self.gain.setFixedWidth(self.gain.fontMetrics().horizontalAdvance("00.0" + strings.DB_SUFFIX) + 16)
+        self.gain.setValue(turn_down_default(self.loudest))
+        row.addWidget(self.gain)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.result_label = QLabel()
+        layout.addWidget(self.result_label)
+
+        self.buttons = QDialogButtonBox()
+        self.turn_down_button = self.buttons.addButton(strings.CLIP_TURN_DOWN, QDialogButtonBox.AcceptRole)
+        self.turn_down_button.clicked.connect(self.accept)
+        self.turn_down_button.setDefault(True)
+        self.let_clip_button = self.buttons.addButton(strings.CLIP_KEEP if floating else strings.CLIP_LET_CLIP,
+                                                      QDialogButtonBox.ActionRole)
+        self.let_clip_button.setAutoDefault(False)
+        self.let_clip_button.clicked.connect(lambda: self.done(self.LET_CLIP))
+        self.cancel_button = self.buttons.addButton(QDialogButtonBox.Cancel)
+        self.cancel_button.setAutoDefault(False)
+        self.cancel_button.clicked.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+        self.gain.valueChanged.connect(self._show_result)
+        self._show_result()
+        self.setMinimumWidth(420)
+        self.turn_down_button.setFocus()  # not the box, which would open with its number selected
+
+    def _list(self, peaks: list[tuple[str, float]]) -> QWidget:
+        """The files and their peaks, loudest first, in two columns; scrolling past CLIP_ROWS of them."""
+        table = QWidget()
+        grid = QGridLayout(table)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(COLUMN_GAP)
+        grid.setVerticalSpacing(4)
+        for row, (file_name, peak) in enumerate(sorted(peaks, key=lambda item: -item[1])):
+            name = QLabel(strings.CLIP_FILE.format(file=file_name))
+            name.setTextFormat(Qt.PlainText)
+            grid.addWidget(name, row, 0)
+            grid.addWidget(QLabel(strings.CLIP_PEAK.format(db=peak)), row, 1, Qt.AlignRight)
+        grid.setColumnStretch(0, 1)
+        if len(peaks) <= CLIP_ROWS:
+            return table
+        scroll = QScrollArea()
+        scroll.setWidget(table)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rows = table.sizeHint().height() * CLIP_ROWS // len(peaks)
+        scroll.setFixedHeight(rows)
+        return scroll
+
+    def _show_result(self) -> None:
+        result = self.loudest - self.gain.value()
+        self.result_label.setText(strings.CLIP_RESULT.format(db=_signed(result)))
+        color = PAID.name() if result > 0 else MENU_HEADING  # amber while it would still clip
+        self.result_label.setStyleSheet(f"color: {color};")
+        self.turn_down_button.setEnabled(self.gain.value() > 0)
+
+    def chosen(self) -> float | None:
+        """Show the prompt. Returns the dB to turn every file down by (0 to let them clip), or None to cancel."""
+        result = self.exec()
+        if result == QDialog.Accepted:
+            return self.gain.value()
+        return 0.0 if result == self.LET_CLIP else None
+
+
+def ask_about_clipping(parent, peaks: list[tuple[str, float]], floating: bool) -> float | None:
+    """Ask what to do about files that would clip, given (file name, peak in dBFS) of each: how many dB to turn every
+    file down by (0 to let them clip), or None to cancel the build. `floating` says the files are 32-bit float, which
+    keeps the peaks."""
+    return ClipDialog(parent, peaks, floating).chosen()
 
 
 class BuildThread(QThread):
@@ -33,6 +171,8 @@ class BuildThread(QThread):
     activity = Signal(str)  # what the build is waiting on: an ACTIVITY_ string
     logged = Signal(str, str)  # kind, text
     finished_build = Signal(bool)  # True if every file was written
+    # (file name, peak in dBFS) of each file that would clip; the build waits until `answer` is called
+    clipping = Signal(list)
 
     def __init__(self, plan: build.Plan, folder: str, token: str | None = None) -> None:
         super().__init__()
@@ -40,11 +180,29 @@ class BuildThread(QThread):
         self.folder = folder
         self.token = token
         self.cancel_requested = threading.Event()
+        self._answered = threading.Event()
+        self._answer: float | None = None
 
     def run(self) -> None:
         ok = build.run(self.plan, self.folder, self.step_started.emit, self.logged.emit,
-                       self.cancel_requested.is_set, self.token, activity=self.activity.emit)
+                       self.cancel_requested.is_set, self.token, activity=self.activity.emit,
+                       choose_gain=self.choose_gain)
         self.finished_build.emit(ok)
+
+    def choose_gain(self, peaks: list[tuple[str, float]]) -> float | None:
+        """Called on the build's thread: ask on the main thread what to do about clipping, and wait for the answer.
+        Cancelling there cancels the build."""
+        self._answered.clear()
+        self.clipping.emit(peaks)
+        self._answered.wait()
+        if self._answer is None:
+            self.cancel_requested.set()
+        return self._answer
+
+    def answer(self, gain: float | None) -> None:
+        """Called on the main thread with the answer to `clipping`."""
+        self._answer = gain
+        self._answered.set()
 
 
 class ProgressDialog(QDialog):
@@ -95,6 +253,7 @@ class ProgressDialog(QDialog):
         self.thread.activity.connect(self._activity)
         self.thread.logged.connect(self._logged)
         self.thread.finished_build.connect(self._finished)
+        self.thread.clipping.connect(self._clipping)
 
     def exec(self) -> int:
         self.thread.start()
@@ -122,6 +281,12 @@ class ProgressDialog(QDialog):
     def _logged(self, kind: str, text: str) -> None:
         color = LOG_COLORS[kind]
         self.log.appendHtml(f'<span style="color:{color}; white-space:pre-wrap">{html.escape(text)}</span>')
+
+    def _clipping(self, peaks: list) -> None:
+        gain = ask_about_clipping(self, [tuple(item) for item in peaks], self.thread.plan.export.floating)
+        if gain is None:
+            self.cancel_button.setEnabled(False)
+        self.thread.answer(gain)
 
     def _finished(self, ok: bool) -> None:
         self.thread.wait()

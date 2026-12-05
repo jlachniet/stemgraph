@@ -85,6 +85,7 @@ from graph import (
     DEFAULT_NOT_FIRST,
     FREE_FIELDS,
     GRID,
+    HIDDEN_FIELDS,
     LEVEL_DECIMALS,
     LEVELS,
     NODE_TYPES,
@@ -886,6 +887,8 @@ class NodeItem(ShiftSelects, QGraphicsItem):
             self.setToolTip(strings.PAID_TIP)
         else:
             for name in node.type.fields:
+                if name in HIDDEN_FIELDS:
+                    continue
                 if is_suboption(node.type.fields, name):
                     self.suboptions.add(name)
                 self._add_field(name)
@@ -1507,6 +1510,18 @@ class EditorScene(QGraphicsScene):
         self.edited.emit()
         if commit and name != "name":  # typing a name is committed when the box is left
             self.commit()
+
+    def set_values(self, changes: list[tuple[int, str, str]]) -> None:
+        """Change fields that no node shows (see graph.HIDDEN_FIELDS), as (node id, field, value), as one undo
+        step; nothing if none of them changes."""
+        changes = [(node_id, name, value) for node_id, name, value in changes
+                   if node_id in self.graph.nodes and self.graph.nodes[node_id].values.get(name, "") != value]
+        if not changes:
+            return
+        for node_id, name, value in changes:
+            self.graph.set_value(node_id, name, value)
+        self.edited.emit()
+        self.commit()
 
     # --- Separate nodes ---
 

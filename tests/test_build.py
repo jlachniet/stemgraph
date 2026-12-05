@@ -7,9 +7,16 @@ import soundfile
 import audio
 import build
 import drift
+import formats
 import strings
 from build import BuildProblems, export_name, make_plan
 from graph import Graph
+
+
+@pytest.fixture(autouse=True)
+def float_output(monkeypatch):
+    """Builds write 32-bit float WAV unless a test chooses otherwise, so the build's audio reads back exactly."""
+    monkeypatch.setattr(formats, "DEFAULT", formats.Export(formats.WAV, {"wav_depth": formats.DEPTH_FLOAT}))
 
 # --- Helpers ---
 
@@ -44,6 +51,11 @@ def add_split(g: Graph, source: int | None) -> int:
     if source is not None:
         g.connect(source, 0, node.id, 0)
     return node.id
+
+
+def finish(*files: str) -> list[str]:
+    """The steps that end a build, once every file is prepared."""
+    return ["Checking levels", *(f"Writing {file}" for file in files)]
 
 
 def problems(g: Graph) -> list[str]:
@@ -82,7 +94,7 @@ def run(plan, folder, cancel_at: int | None = None):
     ("   ", None),
 ])
 def test_export_name(name, file_name):
-    assert export_name(name) == file_name
+    assert export_name(name, ".wav") == file_name
 
 
 def test_blank_outputs_are_named_after_their_source(tmp_path):
@@ -190,9 +202,10 @@ def test_steps_compute_only_what_reaches_an_output(tmp_path):
         "Loading song.wav",
         "Resampling song.wav from 48000 Hz to 44100 Hz (soxr, high quality)",
         "Splitting Song into center and side",
-        "Writing Side.wav",
-        "Writing Mid.wav",
-        "Writing Song.wav",
+        "Preparing Side.wav",
+        "Preparing Mid.wav",
+        "Preparing Song.wav",
+        *finish("Side.wav", "Mid.wav", "Song.wav"),
     ]
     assert plan.files == ["Side.wav", "Mid.wav", "Song.wav"]
 
@@ -202,7 +215,8 @@ def test_a_file_used_by_two_inputs_is_loaded_once(tmp_path):
     path = tone(tmp_path / "song.wav")
     add_output(g, "A", add_input(g, "One", path), y=0)
     add_output(g, "B", add_input(g, "Two", path), y=100)
-    assert [s.label for s in make_plan(g).steps] == ["Loading song.wav", "Writing A.wav", "Writing B.wav"]
+    assert [s.label for s in make_plan(g).steps] == ["Loading song.wav", "Preparing A.wav", "Preparing B.wav",
+                                                 *finish("A.wav", "B.wav")]
 
 
 def test_chained_splits_are_described_by_their_source(tmp_path):
@@ -308,7 +322,8 @@ def test_build_aligns_audio_to_the_reference(tmp_path, algorithm, whiten, lag):
         g.set_setting("resampling", "exact")  # (High leaves out the top of the band, which this noise fills)
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
-        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Writing Aligned.wav"]  # inputs in order
+        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Preparing Aligned.wav",  # inputs in order
+        *finish("Aligned.wav")]
     x = soundfile.read(stem, dtype="float64")[0]
     if algorithm == "":
         result, expected = read(out / "Aligned.wav"), audio.shift(x, lag)
@@ -475,7 +490,8 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, whiten):
     ok, labels, lines = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
         "Loading master.wav", "Loading late.wav", "Aligning Instrumental to Master",
-        "Matching the level of Instrumental to Master", "Subtracting Instrumental from Master", "Writing Vocals.wav"]
+        "Matching the level of Instrumental to Master", "Subtracting Instrumental from Master", "Preparing Vocals.wav",
+        *finish("Vocals.wav")]
     # The vocals in the master pull the best fit a few thousandths of a sample off 700 in a clip this short, so
     # a little of the instrumental is left, and its band-limited shift rings a little past the end.
     moved = [text for kind, text in lines if text.startswith("Moved Instrumental earlier by ")]
@@ -514,7 +530,8 @@ def test_subtract_without_aligning_pads_the_shorter_input(tmp_path):
                                        match="off"))
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
-        "Loading song.wav", "Loading vocals.wav", "Subtracting Vocals from Song", "Writing Out.wav"]
+        "Loading song.wav", "Loading vocals.wav", "Subtracting Vocals from Song", "Preparing Out.wav",
+        *finish("Out.wav")]
     assert run(plan, out)[0]
     expected = read(song).astype(np.float64)
     expected[:2205] -= read(vocals)
@@ -615,7 +632,8 @@ def test_match_level_scales_the_audio_to_the_reference_keeping_its_polarity(tmp_
     add_output(g, "Out", add_match(g, add_input(g, "Loud", str(tmp_path / "loud.wav")), add_input(g, "Quiet", quiet)))
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
-        "Loading loud.wav", "Loading quiet.wav", "Matching the level of Quiet to Loud", "Writing Out.wav"]
+        "Loading loud.wav", "Loading quiet.wav", "Matching the level of Quiet to Loud", "Preparing Out.wav",
+        *finish("Out.wav")]
     ok, _, lines = run(plan, out)
     assert ok and (build.INFO, "Changed the level of Quiet by +6.02 dB to match Loud.") in lines
     assert ((build.INFO, "Quiet has the opposite polarity to Loud; left as it is.") in lines) == (sign < 0)
@@ -667,8 +685,9 @@ def test_align_aligns_each_audio_input_to_the_reference_on_its_own_output(tmp_pa
     assert list(build.output_names(g).values()) == ["Stem aligned", "Early aligned"]
     ok, labels, _ = run(make_plan(g), out)
     assert ok and [label for _, label in labels] == [
-        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Writing Stem aligned.wav",
-        "Loading early.wav", "Aligning Early to Mix", "Writing Early aligned.wav"]
+        "Loading mix.wav", "Loading stem.wav", "Aligning Stem to Mix", "Preparing Stem aligned.wav",
+        "Loading early.wav", "Aligning Early to Mix", "Preparing Early aligned.wav",
+        *finish("Stem aligned.wav", "Early aligned.wav")]
     assert np.array_equal(read(out / "Stem aligned.wav"), audio.shift(read(stem).astype(np.float64), 700)
                           .astype(np.float32))
     assert np.array_equal(read(out / "Early aligned.wav"), audio.shift(read(early).astype(np.float64), 500)
@@ -681,7 +700,7 @@ def test_only_the_align_outputs_an_output_needs_are_aligned(tmp_path):
     g.add_source(add_input(g, "B", tone(tmp_path / "b.wav")), 0, node)
     add_output(g, "Out", node, src_output=1)
     assert [s.label for s in make_plan(g).steps] == [
-        "Loading mix.wav", "Loading b.wav", "Aligning B to Mix", "Writing Out.wav"]
+        "Loading mix.wav", "Loading b.wav", "Aligning B to Mix", "Preparing Out.wav", *finish("Out.wav")]
 
 
 def test_an_align_outputs_separation_key_does_not_depend_on_its_other_inputs(tmp_path):
@@ -788,7 +807,7 @@ def test_build_writes_the_split(tmp_path):
 
     ok, labels, lines = run(make_plan(g), out)
     assert ok
-    assert [i for i, _ in labels] == [0, 1, 2, 3]
+    assert [i for i, _ in labels] == [0, 1, 2, 3, 4, 5, 6]
     assert lines[-1] == (build.DONE, f"Done. Wrote 2 files to {out}.")
     assert sorted(os.listdir(out)) == ["Mid.wav", "Side.wav"]  # and no temporary files left
 
@@ -983,10 +1002,11 @@ def test_outputs_are_written_at_the_project_sample_rate(tmp_path):
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
         "Loading same.wav",
-        "Writing Same.wav",
+        "Preparing Same.wav",
         "Loading other.wav",
         "Resampling other.wav from 44100 Hz to 48000 Hz (soxr, high quality)",
-        "Writing Other.wav",
+        "Preparing Other.wav",
+        *finish("Same.wav", "Other.wav"),
     ]
     assert run(plan, out)[0]
     for name in ("Same.wav", "Other.wav"):
@@ -1014,15 +1034,15 @@ def test_alignment_log_gives_milliseconds_at_the_project_rate(tmp_path):
     assert ok and (build.INFO, "Moved Stem later by 48 samples (1.000 ms).") in lines
 
 
-def test_loud_outputs_are_written_unchanged_with_a_warning(tmp_path):
+def test_loud_float_outputs_are_kept_when_the_user_lets_them_clip(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     path = tmp_path / "loud.wav"
     soundfile.write(path, np.full((100, 2), 2.0, dtype=np.float32), 44100, subtype="FLOAT")
     g = Graph()
     add_output(g, "Loud", add_input(g, "Loud", str(path)))
-    ok, _, lines = run(make_plan(g), out)
-    assert ok and (build.WARNING, "Loud.wav peaks at +6.0 dBFS.") in lines
+    ok, _, lines = run(make_plan(g), out)  # run's choose_gain lets them clip
+    assert ok and (build.WARNING, "Left Loud.wav peaking above 0 dBFS.") in lines
     assert np.all(read(out / "Loud.wav") == 2.0)
 
 
@@ -1083,3 +1103,135 @@ def test_build_uses_the_chosen_algorithm(tmp_path, algorithm, split):
     assert run(make_plan(g), out)[0]
     expected = split(soundfile.read(path, dtype="float64")[0])[1]
     assert np.array_equal(read(out / "Side.wav"), expected.astype(np.float32))
+
+
+# --- Choosing Outputs ---
+
+
+def test_outputs_left_out_are_not_computed_or_written(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = Graph()
+    song = add_input(g, "Song", tone(tmp_path / "song.wav"))
+    add_output(g, "", add_split(g, song), 1, y=0)  # "Song side"
+    skipped = add_output(g, "", song, y=100)  # "Song"
+    other = add_input(g, "Other", tone(tmp_path / "other.wav"))
+    left_out = add_output(g, "Other out", other, y=200)
+    names = build.output_names(g)
+    for node_id in (skipped, left_out):
+        g.set_value(node_id, "build", "off")
+    assert build.output_names(g) == names  # default names don't depend on what's built
+    plan = make_plan(g)
+    assert [s.label for s in plan.steps] == [
+        "Loading song.wav", "Splitting Song into center and side", "Preparing Song side.wav", *finish("Song side.wav")]
+    assert run(plan, out)[0] and os.listdir(out) == ["Song side.wav"]
+
+
+def test_choosing_no_outputs_is_a_problem(tmp_path):
+    g = Graph()
+    g.set_value(add_output(g, "Out", add_input(g, "Song", tone(tmp_path / "song.wav"))), "build", "off")
+    assert problems(g) == [strings.NOTHING_CHOSEN]
+
+
+def test_problems_of_outputs_left_out_are_not_reported(tmp_path):
+    g = Graph()
+    song = add_input(g, "Song", tone(tmp_path / "song.wav"))
+    add_output(g, "Same", song, y=0)
+    g.set_value(add_output(g, "same", song, y=100), "build", "off")  # would clash
+    g.set_value(add_output(g, "Nothing", y=200), "build", "off")  # unconnected
+    assert make_plan(g).files == ["Same.wav"]
+
+
+# --- Formats ---
+
+
+def test_files_are_written_in_the_chosen_format(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = Graph()
+    add_output(g, "Out", add_input(g, "Song", tone(tmp_path / "song.wav")))
+    export = formats.Export(formats.FLAC, {"flac_depth": formats.DEPTH_16})
+    plan = make_plan(g, export=export)
+    assert plan.files == ["Out.flac"]
+    assert run(plan, out)[0] and os.listdir(out) == ["Out.flac"]  # and no temporary files left
+    info = soundfile.info(out / "Out.flac")
+    assert (info.format, info.subtype, info.samplerate) == ("FLAC", "PCM_16", 44100)
+    expected = soundfile.read(tmp_path / "song.wav")[0]
+    assert np.abs(soundfile.read(out / "Out.flac")[0] - expected).max() <= 2 ** -15
+
+
+def test_formats_that_cant_hold_the_project_rate_are_resampled_as_they_are_prepared(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = Graph()
+    g.set_setting("rate", "96000")
+    add_output(g, "Out", add_input(g, "Song", tone(tmp_path / "song.wav", rate=96000, frames=9600)))
+    plan = make_plan(g, export=formats.Export(formats.MP3))
+    assert strings.STEP_PREPARE_RESAMPLE.format(file="Out.mp3", rate=96000, target=48000,
+                                                method="soxr, high quality") in [s.label for s in plan.steps]
+    assert run(plan, out)[0]
+    assert soundfile.info(out / "Out.mp3").samplerate == 48000
+
+
+# --- Clipping ---
+
+
+def loud_graph(tmp_path, peaks: dict[str, float]) -> Graph:
+    """An Output for each name in `peaks`, of a constant signal at that peak (as a sample value)."""
+    g = Graph()
+    for y, (name, peak) in enumerate(peaks.items()):
+        path = tmp_path / f"{name}.wav"
+        soundfile.write(path, np.full((100, 2), peak, dtype=np.float32), 44100, subtype="FLOAT")
+        add_output(g, name, add_input(g, name, str(path), y=y * 100), y=y * 100)
+    return g
+
+
+def run_choosing(plan, folder, answer):
+    asked, lines = [], []
+
+    def choose(peaks):
+        asked.append(peaks)
+        return answer
+
+    ok = build.run(plan, str(folder), lambda index, label: None, lambda kind, text: lines.append((kind, text)),
+                   lambda: False, choose_gain=choose)
+    return ok, asked, lines
+
+
+def test_files_that_would_clip_are_turned_down_by_the_amount_chosen(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    loud = 10 ** (2.96 / 20)
+    g = loud_graph(tmp_path, {"Loud": loud, "Quiet": 0.5})
+    export = formats.Export(formats.WAV, {"wav_depth": formats.DEPTH_24})
+    ok, asked, lines = run_choosing(make_plan(g, export=export), out, 3.0)
+    assert ok and [[(name, round(peak, 2)) for name, peak in peaks] for peaks in asked] == [[("Loud.wav", 2.96)]]
+    assert (build.INFO, "Turned every file down by 3 dB.") in lines
+    assert audio.peak_dbfs(soundfile.read(out / "Loud.wav")[0]) == pytest.approx(-0.04, abs=1e-3)
+    assert np.allclose(soundfile.read(out / "Quiet.wav")[0], 0.5 * 10 ** (-3 / 20), atol=1e-6)  # every file
+
+
+def test_files_left_to_clip_are_clipped_and_logged(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    g = loud_graph(tmp_path, {"A": 2.0, "B": 1.5, "C": 1.2})
+    export = formats.Export(formats.WAV, {"wav_depth": formats.DEPTH_16})
+    ok, _, lines = run_choosing(make_plan(g, export=export), out, 0.0)
+    assert ok and (build.WARNING, "Left 3 files to clip.") in lines
+    assert np.all(soundfile.read(out / "A.wav", dtype="int16")[0] == 32767)
+
+
+def test_quiet_files_are_not_asked_about(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    ok, asked, _ = run_choosing(make_plan(loud_graph(tmp_path, {"Quiet": 1.0})), out, None)
+    assert ok and asked == []
+
+
+def test_cancelling_the_clipping_prompt_writes_nothing(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "Loud.wav").write_bytes(b"old")
+    ok, asked, lines = run_choosing(make_plan(loud_graph(tmp_path, {"Loud": 2.0})), out, None)
+    assert not ok and len(asked) == 1 and lines[-1] == (build.INFO, strings.LOG_CANCELLED)
+    assert os.listdir(out) == ["Loud.wav"] and (out / "Loud.wav").read_bytes() == b"old"

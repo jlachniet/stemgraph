@@ -58,6 +58,19 @@ def test_round_trip(tmp_path):
         assert "separations" not in json.loads(archive.read(PROJECT_MEMBER))
 
 
+def test_an_output_left_out_of_builds_stays_left_out(tmp_path):
+    path = str(tmp_path / "song.sgp")
+    graph = sample(tmp_path.as_posix())
+    out = next(n for n in graph.nodes.values() if n.type_key == "output")
+    save(graph, ViewState(), path)
+    with zipfile.ZipFile(path) as archive:  # built, the default, isn't written
+        assert all("build" not in node["values"] for node in json.loads(archive.read(PROJECT_MEMBER))["nodes"])
+    graph.set_value(out.id, "build", "off")
+    save(graph, ViewState(), path)
+    loaded, _, _ = load(path)
+    assert not loaded.nodes[out.id].builds and snapshot(loaded) == snapshot(graph)
+
+
 def test_a_plain_json_file_is_not_a_project(tmp_path):
     path = tmp_path / "song.sgp"
     path.write_text(project_text())

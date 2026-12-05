@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
 
 import build
 import credentials
+import export
+import formats
 import paid
 import strings
 from catalog import catalog, data_folder
@@ -34,7 +36,7 @@ from editor import (
     dropped_paths,
     new_graph,
 )
-from graph import Graph
+from graph import OFF, Graph
 from progress import ProgressDialog
 from project import EXTENSION, ProjectError, ViewState, load, save, snapshot
 from separations import Index, SeparationCache, SeparationStore
@@ -47,6 +49,7 @@ RECENT_FILES_KEY = "recent_files"         # QSettings key: recently opened or sa
 LAST_PROJECT_DIR_KEY = "last_project_dir"  # QSettings key: folder the project dialogs last used
 EXPORT_DIRS_KEY = "export_dirs"  # QSettings key: JSON object, project file -> folder it was last built to
 UNTITLED_EXPORT_DIR_KEY = "untitled_export_dir"  # QSettings key: folder untitled projects were last built to
+EXPORT_FORMAT_KEY = "export_format"  # QSettings key: JSON object, the format last built to (formats.Export.to_dict)
 DIALOG_MARGIN = 16  # space around and between the contents of the app's own dialogs
 
 
@@ -122,6 +125,22 @@ def ask_to_replace(parent, names: list[str]) -> bool:
 def choose_export_folder(parent, start: str) -> str:
     """Ask for the folder to export to. Returns "" if cancelled."""
     return QFileDialog.getExistingDirectory(parent, strings.EXPORT_FOLDER_TITLE, start)
+
+
+def choose_build(parent, graph: Graph, name: str, folder: str,
+                 chosen_format: formats.Export) -> export.BuildChoice | None:
+    """Show the Build dialog: the Outputs to build, the folder and the format. None if cancelled."""
+    return export.choose(parent, graph, name, folder, chosen_format,
+                         lambda dialog, start: choose_export_folder(dialog, start))
+
+
+def export_format() -> formats.Export:
+    """The format last built to, or the default."""
+    try:
+        data = json.loads(app_settings().value(EXPORT_FORMAT_KEY, "{}"))
+    except (TypeError, ValueError):
+        data = {}
+    return formats.Export.from_dict(data)
 
 
 def _path_key(path: str) -> str:
@@ -452,24 +471,31 @@ class MainWindow(QMainWindow):
     # --- Build ---
 
     def build(self) -> None:
-        """Check the graph, ask where to export, confirm replacing files and paying for separations, then build with
-        a progress window."""
+        """Ask which Outputs to build, where and in what format; check the graph; confirm replacing files and paying
+        for separations; then build with a progress window. The Outputs come first, since they decide what the
+        build checks and pays for."""
         try:
             token = credentials.get_key()
         except credentials.KeyStoreError:
             token = None  # then a build that needs it says so
+        scene = self.view.scene()
+        if not any(node.type_key == "output" for node in scene.graph.nodes.values()):
+            self._show_problems([strings.NOTHING_TO_BUILD])
+            return
+        choice = choose_build(self, scene.graph, self._display_name(), self._export_dir_start(), export_format())
+        if choice is None:
+            return
+        app_settings().setValue(EXPORT_FORMAT_KEY, json.dumps(choice.export.to_dict()))
+        scene.set_values([(node_id, "build", "" if built else OFF) for node_id, built in choice.outputs.items()])
         QApplication.setOverrideCursor(Qt.WaitCursor)  # separating an Input reads its whole file, to find it saved
         try:
-            plan = build.make_plan(self.view.scene().graph, catalog(), self.separations, bool(token))
+            plan = build.make_plan(scene.graph, catalog(), self.separations, bool(token), choice.export)
         except build.BuildProblems as error:
             QApplication.restoreOverrideCursor()
-            listed = "\n".join(strings.PROBLEM_ITEM.format(problem=p) for p in error.problems)
-            show_error(self, strings.CANT_BUILD_YET.format(problems=listed))
+            self._show_problems(error.problems)
             return
         QApplication.restoreOverrideCursor()
-        folder = choose_export_folder(self, self._export_dir_start())
-        if not folder:
-            return
+        folder = choice.folder
         existing = build.existing_files(plan, folder)
         if existing and not ask_to_replace(self, existing):
             return
@@ -490,6 +516,10 @@ class MainWindow(QMainWindow):
             self.build_action.setEnabled(True)
             self.view.build_button.setEnabled(True)
             self._use_separations(plan)
+
+    def _show_problems(self, problems: list[str]) -> None:
+        listed = "\n".join(strings.PROBLEM_ITEM.format(problem=p) for p in problems)
+        show_error(self, strings.CANT_BUILD_YET.format(problems=listed))
 
     def _use_separations(self, plan: build.Plan) -> None:
         """Keep, for saving, each separation a build got: even a failed build may have paid for some. Give each

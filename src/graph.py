@@ -125,6 +125,9 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 OFF = "off"
 # Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation.
 TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": ()}
+# Fields kept on a node but never shown in it, each a checkbox value like TOGGLES ("" checked, OFF unchecked). An
+# Output's "build" is whether a build writes it, chosen in the Build dialog.
+HIDDEN_FIELDS = {"build"}
 
 
 def _shows_or_hides(name: str) -> set[str]:
@@ -220,7 +223,7 @@ NODE_TYPES = {
     "match": NodeType(strings.NODE_MATCH, (strings.PORT_REFERENCE, strings.PORT_AUDIO), (strings.PORT_AUDIO,)),
     "gain": NodeType(strings.NODE_GAIN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("gain",)),
     "pan": NodeType(strings.NODE_PAN, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("pan",)),
-    "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name",)),
+    "output": NodeType(strings.NODE_OUTPUT, (strings.PORT_AUDIO,), (), fields=("name", "build")),
     "mvsep": NodeType(
         strings.NODE_MVSEP, (strings.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
         dynamic_outputs=True, width=13,
@@ -282,7 +285,12 @@ class Node:
                 for choice, fields in SHOWN_ON[name].items():
                     if value != choice:
                         hidden.update(fields)
-        return tuple(f for f in self.type.fields if f not in hidden)
+        return tuple(f for f in self.type.fields if f not in hidden and f not in HIDDEN_FIELDS)
+
+    @property
+    def builds(self) -> bool:
+        """Whether a build writes this Output (see HIDDEN_FIELDS)."""
+        return self.values.get("build", "") != OFF
 
 
 @dataclass(frozen=True)
@@ -334,7 +342,7 @@ class Graph:
             raise ValueError(f"{node.type.title} has no field {name!r}")
         if name in CHOICES and value not in (choice[0] for choice in CHOICES[name]):
             raise ValueError(f"{value!r} is not a choice for {name!r}")
-        if name in TOGGLES and value not in ("", OFF):
+        if (name in TOGGLES or name in HIDDEN_FIELDS) and value not in ("", OFF):
             raise ValueError(f"{value!r} is not a checkbox value")
         if name in LEVELS:
             parse_level(name, value)

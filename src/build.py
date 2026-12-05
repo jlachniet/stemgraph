@@ -1,8 +1,10 @@
-"""Building: turning a graph into exported WAV files. No Qt.
+"""Building: turning a graph into exported audio files. No Qt.
 
-make_plan() checks the graph and lists the steps; run() carries them out. Only nodes that feed an Output are
-checked or computed. Files are written under temporary names and renamed into place only once every output has
-been written, so a failed or cancelled build leaves the export folder as it was.
+make_plan() checks the graph and lists the steps; run() carries them out. Only the Outputs chosen to be built (see
+graph.Node.builds) and what feeds them are checked or computed. Each Output's audio is first written as a 32-bit
+float file, its levels then checked (the user may turn every file down, or let them clip), and only then encoded in
+the export format (see formats.py). Files are written under temporary names and renamed into place only once every
+output has been written, so a failed or cancelled build leaves the export folder as it was.
 """
 
 import hashlib
@@ -20,6 +22,7 @@ from pathlib import Path
 import audio
 import drift
 import fast_drift
+import formats
 import mvsep
 import remote
 import strings
@@ -43,7 +46,6 @@ from graph import (
 from separations import Separation, SeparationCache
 
 MIX_NAMED_SOURCES = 3  # a Mix of more sources than this is named after the first two: "Drums + Bass + 4 more"
-EXPORT_EXTENSION = ".wav"
 MAX_FILE_NAME = 255  # characters, including the extension
 INVALID_CHARACTERS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{n}" for p in ("COM", "LPT") for n in "123456789¹²³"}
@@ -74,8 +76,8 @@ class BuildProblems(Exception):
 
 # --- File names ---
 
-def export_name(name: str) -> str | None:
-    """The file name an Output called `name` is saved as, or None if the name is blank.
+def export_name(name: str, extension: str = formats.DEFAULT.extension) -> str | None:
+    """The file name an Output called `name` is saved as, with `extension`, or None if the name is blank.
 
     Characters Windows doesn't allow in file names, and trailing dots and spaces, become "-". A name Windows
     reserves for devices (CON, NUL, COM1, …) gets "-" after it: "CON" is saved as "CON-.wav".
@@ -88,7 +90,7 @@ def export_name(name: str) -> str | None:
     first, dot, rest = name.partition(".")
     if first.rstrip(" ").upper() in RESERVED_NAMES:  # Windows ignores what follows the first dot, and spaces
         name = first + "-" + dot + rest
-    return name + EXPORT_EXTENSION
+    return name + extension
 
 
 # --- Plan ---
@@ -102,6 +104,12 @@ class Context:
     rate: int                                       # the project's sample rate, which every step works at
     store: dict = field(default_factory=dict)      # results so far, by key
     temps: dict = field(default_factory=dict)      # export file name -> temporary file holding it
+    prepared: dict = field(default_factory=dict)   # export file name -> temporary float WAV of its audio
+    peaks: dict = field(default_factory=dict)      # export file name -> its peak, in dBFS
+    # Asked, with (file name, peak) of each file that would clip, how many dB to turn every file down by; None to
+    # cancel the build.
+    choose_gain: Callable[[list[tuple[str, float]]], float | None] = lambda peaks: 0.0
+    gain: float = 0.0                              # dB every file is turned down by
     cache: SeparationCache | None = None           # the project's MVSEP separations
     runner: remote.SeparationRunner | None = None  # gets separations from MVSEP in the background
 
@@ -147,7 +155,8 @@ class SeparateNode:
 class Plan:
     steps: list[Step]
     files: list[str]                                # export file names, in the order they are written
-    rate: int                                       # the project's sample rate, which every file is written at
+    rate: int                                       # the project's sample rate, which every step works at
+    export: formats.Export = field(default_factory=formats.Export)  # the format files are written in
     paid: list[PaidJob] = field(default_factory=list)  # separations to confirm, those already paid for included
     separations: dict[int, str] = field(default_factory=dict)  # Separate node id -> the key of its separation
     cache: SeparationCache | None = None
@@ -309,33 +318,42 @@ def _file_key(path: str) -> str:
     return os.path.normcase(os.path.abspath(path))
 
 
-def _needed(graph: Graph, outputs: list[Node]) -> set[int]:
-    """Ids of the nodes whose results reach an Output."""
-    sources = {}
-    for c in graph.connections:
-        sources.setdefault(c.dst, []).append(c.src)
-    needed, stack = set(), [n.id for n in outputs]
+def _needed(graph: Graph, outputs: list[Node]) -> tuple[set[int], set[tuple[int, int]]]:
+    """What reaches the given Outputs: the ids of the nodes (the Outputs included), and the node outputs, as (node id,
+    output). Only the inputs a node's output depends on are followed (see _output_inputs): one row of an Align
+    doesn't need what feeds its other rows."""
+    feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
+    nodes = {n.id for n in outputs}
+    ports: set[tuple[int, int]] = set()
+    stack = [feeds[(n.id, 0)] for n in outputs if (n.id, 0) in feeds]
     while stack:
-        node_id = stack.pop()
-        if node_id not in needed:
-            needed.add(node_id)
-            stack.extend(sources.get(node_id, []))
-    return needed
+        port = stack.pop()
+        if port not in ports:
+            ports.add(port)
+            nodes.add(port[0])
+            stack.extend(_feeds(graph, *port))
+    return nodes, ports
 
 
-def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, has_key: bool = False) -> Plan:
-    """Check the graph and list the steps to build it. Raises BuildProblems listing everything that's wrong.
+def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, has_key: bool = False,
+              export: formats.Export | None = None) -> Plan:
+    """Check the graph and list the steps to build the Outputs chosen to be built, in the format `export`
+    (formats.DEFAULT if None). Raises BuildProblems listing everything that's wrong.
 
     Reads the header of each audio file used, to check it. For Separate nodes, `catalog` is MVSEP's list of models
     (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the project's separations and
     `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file, to tell
     whether it has been separated before.
     """
-    outputs = sorted((n for n in graph.nodes.values() if n.type_key == "output"), key=lambda n: (n.y, n.x, n.id))
-    if not outputs:
+    export = export or formats.DEFAULT
+    every = sorted((n for n in graph.nodes.values() if n.type_key == "output"), key=lambda n: (n.y, n.x, n.id))
+    if not every:
         raise BuildProblems([strings.NOTHING_TO_BUILD])
-    names = output_names(graph)
-    needed = _needed(graph, outputs)
+    outputs = [n for n in every if n.builds]
+    if not outputs:
+        raise BuildProblems([strings.NOTHING_CHOSEN])
+    names = output_names(graph)  # of every Output, so that a default name doesn't depend on which are built
+    needed, needed_ports = _needed(graph, outputs)
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
     problems: list[str] = []
 
@@ -384,25 +402,27 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
             continue
         file_info[key] = (path, rate, channels, frames)
 
-    separates, paid = _check_separates(graph, needed, feeds, file_info, catalog, cache, has_key, problems)
+    separates, paid = _check_separates(graph, needed, needed_ports, feeds, file_info, catalog, cache, has_key,
+                                       problems)
 
     # Output names. Blank names got defaults that can't clash, so only names the user typed can.
     claimed: dict[str, int] = {}  # case-folded file name -> first Output saved under it
     for node in outputs:
-        file_name = export_name(names[node.id])
+        file_name = export_name(names[node.id], export.extension)
         if len(file_name) > MAX_FILE_NAME:
             problems.append(strings.OUTPUT_NAME_TOO_LONG.format(output=names[node.id].strip()))
             continue
         other = claimed.get(file_name.casefold())
         if other is not None:
             problems.append(strings.OUTPUTS_CLASH.format(
-                first=names[other].strip(), second=names[node.id].strip(), file=export_name(names[other])))
+                first=names[other].strip(), second=names[node.id].strip(),
+                file=export_name(names[other], export.extension)))
         else:
             claimed[file_name.casefold()] = node.id
 
     if problems:
         raise BuildProblems(problems)
-    plan = _steps(graph, outputs, feeds, file_info, names, separates)
+    plan = _steps(graph, outputs, feeds, file_info, names, separates, export)
     plan.paid = paid
     plan.cache = cache
     plan.separations = {node_id: separate.key for node_id, separate in separates.items()}
@@ -519,10 +539,11 @@ def separation_key(graph: Graph, node_id: int) -> str | None:
         return None
 
 
-def _check_separates(graph: Graph, needed: set[int], feeds: dict, file_info: dict, catalog,
-                     cache: SeparationCache | None, has_key: bool,
+def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int, int]], feeds: dict,
+                     file_info: dict, catalog, cache: SeparationCache | None, has_key: bool,
                      problems: list[str]) -> tuple[dict[int, SeparateNode], list[PaidJob]]:
-    """Check the Separate nodes a build needs, adding to `problems`, and say what the build does for each."""
+    """Check the Separate nodes a build needs (see _needed), adding to `problems`, and say what the build does for
+    each."""
     recipes = _Recipes(graph, feeds, file_info)
     separates: dict[int, SeparateNode] = {}
     paid: list[PaidJob] = []
@@ -540,7 +561,7 @@ def _check_separates(graph: Graph, needed: set[int], feeds: dict, file_info: dic
         except _Unknown:
             continue  # its input isn't connected, or an input file can't be read: already reported
         source = _describe(graph, *feeds[(node.id, 0)])
-        connected = sorted({c.src_output for c in graph.connections if c.src == node.id and c.dst in needed})
+        connected = sorted(output for node_id, output in needed_ports if node_id == node.id)
         if key in by_key:  # another node separates the same audio the same way
             separates[node.id] = by_key[key]
             continue
@@ -597,9 +618,10 @@ def _too_large(source: str, frames: int, rate: int) -> str | None:
 
 
 def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
-           separates: dict[int, SeparateNode]) -> Plan:
+           separates: dict[int, SeparateNode], export: formats.Export) -> Plan:
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible, then
-    ordered so that separations start as early as they can (see _prioritised)."""
+    ordered so that separations start as early as they can (see _prioritised). Each Output's audio is prepared as a
+    float file; once all are, their levels are checked, then each is written in the export format."""
     steps: list[Step] = []
     done: set = set()  # store keys some step already produces
     subtracted: dict[tuple, tuple] = {}  # by (Subtract node id, minus input), the store key of what it subtracts
@@ -804,13 +826,26 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         return key
 
     files = []
+    prepared = []
+    file_rate = export.file_rate(rate)
     for node in outputs:
-        file_name = export_name(names[node.id])
+        file_name = export_name(names[node.id], export.extension)
         key = require(*feeds[(node.id, 0)])
-        steps.append(Step(strings.STEP_WRITE.format(file=file_name), _write(key, file_name), uses=(key,),
+        made = ("prepared", file_name)
+        if file_rate == rate:
+            label = strings.STEP_PREPARE.format(file=file_name)
+        else:
+            label = strings.STEP_PREPARE_RESAMPLE.format(file=file_name, rate=rate, target=file_rate, method=method)
+        steps.append(Step(label, _prepare(key, file_name, file_rate, quality), uses=(key,), makes=(made,),
                           activity=strings.ACTIVITY_WRITING))
+        prepared.append(made)
         files.append(file_name)
-    return Plan(_prioritised(steps), files, rate)
+    levels = ("levels",)
+    steps.append(Step(strings.STEP_LEVELS, _levels(files, export.floating), uses=tuple(prepared), makes=(levels,)))
+    for file_name in files:
+        steps.append(Step(strings.STEP_WRITE.format(file=file_name), _encode(file_name, export, file_rate),
+                          uses=(levels,), activity=strings.ACTIVITY_WRITING))
+    return Plan(_prioritised(steps), files, rate, export)
 
 
 def _dependencies(steps: list[Step]) -> tuple[list[set[int]], list[list[int]]]:
@@ -1047,19 +1082,91 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
     return action
 
 
-def _write(key: tuple, file_name: str):
+def _temp_file(ctx: Context, file_name: str) -> str:
+    """A new temporary file in the export folder, for the file `file_name`, so that renaming it into place is
+    quick. Raises BuildError if it can't be made."""
+    try:
+        fd, temp = tempfile.mkstemp(prefix=".stemgraph-", suffix=".tmp", dir=ctx.folder)
+        os.close(fd)
+    except OSError as error:
+        raise BuildError(strings.CANT_WRITE_FILE.format(file=file_name, reason=error.strerror or error)) from None
+    return temp
+
+
+def _prepare(key: tuple, file_name: str, rate: int, quality: str | None):
+    """Write an Output's audio as a temporary float WAV at `rate` (resampled from the project's rate if it differs,
+    with soxr at `quality` or exactly for None), noting its peak."""
     def action(ctx: Context) -> list:
-        samples = audio.to_float32(ctx.store[key])
         try:
-            fd, temp = tempfile.mkstemp(prefix=".stemgraph-", suffix=".tmp", dir=ctx.folder)
-            os.close(fd)
-            ctx.temps[file_name] = temp
-            audio.write_wav(temp, samples, ctx.rate)
+            samples = ctx.store[key]
+            if rate != ctx.rate:
+                if quality is None:
+                    samples = audio.resample(samples, ctx.rate, rate, ctx.cancelled)
+                else:
+                    samples = audio.resample_soxr(samples, ctx.rate, rate, quality, ctx.cancelled)
+            samples = audio.to_float32(samples)
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_WRITE.format(file=file_name)) from None
+        temp = ctx.prepared[file_name] = _temp_file(ctx, file_name)
+        try:
+            audio.write_wav(temp, samples, rate)
         except OSError as error:
             raise BuildError(strings.CANT_WRITE_FILE.format(file=file_name, reason=error.strerror or error)) from None
-        peak = audio.peak_dbfs(samples)
-        if peak > 0:
-            return [(WARNING, strings.LOG_PEAK.format(file=file_name, db=math.floor(peak * 10 + 0.5) / 10))]
+        ctx.peaks[file_name] = audio.peak_dbfs(samples)
+        return []
+    return action
+
+
+def _listed(files: list[str]) -> str:
+    """Files named in a log line: "Vocals.wav", "Vocals.wav and Drums.wav", "3 files"."""
+    if len(files) == 1:
+        return files[0]
+    if len(files) == 2:
+        return strings.FILES_TWO.format(first=files[0], second=files[1])
+    return strings.FILES_COUNT.format(count=len(files))
+
+
+def _levels(files: list[str], floating: bool):
+    """If any file would peak above 0 dBFS, ask how far to turn every file down (see Context.choose_gain)."""
+    def action(ctx: Context) -> list:
+        loud = [(file_name, ctx.peaks[file_name]) for file_name in files if ctx.peaks[file_name] > 0]
+        if not loud:
+            return []
+        gain = ctx.choose_gain(loud)
+        if gain is None:
+            raise audio.Cancelled
+        ctx.gain = max(0.0, gain)
+        lines = []
+        if ctx.gain:
+            lines.append((INFO, strings.LOG_TURNED_DOWN.format(db=level_value(ctx.gain) or "0")))
+        still = [file_name for file_name, peak in loud if peak - ctx.gain > 0]
+        if still:
+            text = strings.LOG_LEFT_LOUD if floating else strings.LOG_LEFT_CLIPPING
+            lines.append((WARNING, text.format(files=_listed(still))))
+        return lines
+    return action
+
+
+def _encode(file_name: str, export: formats.Export, rate: int):
+    """Write a prepared file in the export format, turned down as the levels step decided."""
+    def action(ctx: Context) -> list:
+        prepared = ctx.prepared[file_name]
+        if export.floating and not ctx.gain:  # already as it should be
+            ctx.temps[file_name] = ctx.prepared.pop(file_name)
+            return []
+        temp = ctx.temps[file_name] = _temp_file(ctx, file_name)
+        try:
+            samples, _, _ = audio.read(prepared, file_name)
+            if ctx.gain:
+                samples *= 10 ** (-ctx.gain / 20)
+            formats.write(temp, samples, rate, export)
+        except audio.AudioError as error:
+            raise BuildError(strings.CANT_ENCODE.format(file=file_name, reason=error)) from None
+        except OSError as error:
+            raise BuildError(strings.CANT_WRITE_FILE.format(file=file_name, reason=error.strerror or error)) from None
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_WRITE.format(file=file_name)) from None
+        _remove(ctx.prepared.pop(file_name))
         return []
     return action
 
@@ -1152,7 +1259,8 @@ def _remove(path: str) -> None:
 
 def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: Callable[[str, str], None],
         cancelled: Callable[[], bool], token: str | None = None, client=mvsep,
-        activity: Callable[[str], None] = lambda text: None) -> bool:
+        activity: Callable[[str], None] = lambda text: None,
+        choose_gain: Callable[[list[tuple[str, float]]], float | None] = lambda peaks: 0.0) -> bool:
     """Carry out the plan, writing the files into `folder`. Returns True if every file was written.
 
     `step_started(index, label)` is called as each step starts (index from 0), and also as the build starts waiting
@@ -1165,6 +1273,10 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
     remote.py), with `client` (the mvsep module, or a stand-in for tests). `log` is then also called from other
     threads. A failed separation fails the build at once. Steps run in the plan's order, except that those waiting
     for MVSEP run as their results arrive.
+
+    Once every file's audio is ready, if any would peak above 0 dBFS, `choose_gain(peaks)` is called with (file
+    name, peak in dBFS) of each, and returns how many dB to turn every file down by (0 to let them clip), or None to
+    cancel the build.
     """
     steps = plan.steps
     needs, needed_by = _dependencies(steps)
@@ -1199,7 +1311,7 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
         key = runner.wait_any(keys, tick=lambda: show(runner.activity(keys)))
         return next(index for index in awaited if steps[index].waits_for == key)
 
-    ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner)
+    ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner, choose_gain=choose_gain)
     try:
         for count in range(len(steps)):
             if runner:
@@ -1251,7 +1363,7 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
     finally:
         if runner:
             runner.stop()
-        for temp in ctx.temps.values():
+        for temp in [*ctx.temps.values(), *ctx.prepared.values()]:
             _remove(temp)
     count = len(plan.files)
     log(DONE, (strings.LOG_DONE_ONE if count == 1 else strings.LOG_DONE_MANY).format(count=count, folder=folder))

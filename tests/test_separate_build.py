@@ -12,11 +12,18 @@ import soundfile
 
 import audio
 import build
+import formats
 import mvsep
 import strings
 from build import BuildProblems, make_plan
 from graph import Graph
 from separations import Separation, SeparationCache, SeparationStore, now
+
+
+@pytest.fixture(autouse=True)
+def float_output(monkeypatch):
+    """Builds write 32-bit float WAV unless a test chooses otherwise, so the build's audio reads back exactly."""
+    monkeypatch.setattr(formats, "DEFAULT", formats.Export(formats.WAV, {"wav_depth": formats.DEPTH_FLOAT}))
 
 TOKEN = "test-token"
 STEMS = {"vocals": 0.25, "other": 0.75}  # the stand-in's stems: the audio scaled by these, so they add up to it
@@ -240,7 +247,7 @@ def test_a_removed_model_is_a_problem_unless_its_separation_is_saved(tmp_path, m
     save_separation(cache, g, separate, model="999")
     plan = make_plan(g, models, cache, has_key=False)  # nothing to pay for, so no key needed
     assert plan.paid == []
-    assert [step.kind for step in plan.steps] == [build.COLLECT, "", ""]
+    assert [step.kind for step in plan.steps] == [build.COLLECT] + [""] * 5  # prepare 2, check levels, write 2
 
 
 def test_an_unknown_list_of_models_is_a_problem_unless_the_separation_is_saved(tmp_path, models, cache):
@@ -344,8 +351,12 @@ def test_separations_start_first_and_local_work_runs_while_mvsep_separates(tmp_p
         strings.STEP_SEND.format(source="Song", model=models.model("40").name),
         strings.STEP_LOAD.format(file="other.wav"),
         strings.STEP_INVERT.format(source="Drums"),
-        strings.STEP_WRITE.format(file="A Drums inverted.wav"),
+        strings.STEP_PREPARE.format(file="A Drums inverted.wav"),
         strings.STEP_COLLECT.format(source="Song"),
+        strings.STEP_PREPARE.format(file="Vocals.wav"),
+        strings.STEP_PREPARE.format(file="Other.wav"),
+        strings.STEP_LEVELS,
+        strings.STEP_WRITE.format(file="A Drums inverted.wav"),
         strings.STEP_WRITE.format(file="Vocals.wav"),
         strings.STEP_WRITE.format(file="Other.wav"),
     ]
@@ -719,3 +730,37 @@ def test_a_project_builds_from_its_saved_separation_after_mvsep_removes_the_mode
     source = soundfile.read(tmp_path / "song.wav", dtype="float32")[0]
     vocals = soundfile.read(tmp_path / "out" / "Vocals.wav", dtype="float32")[0]
     np.testing.assert_allclose(vocals, source * 0.25, atol=1e-7)
+
+
+# --- Outputs left out of the build ---
+
+def test_a_separation_only_a_skipped_output_needs_is_not_planned_or_paid_for(tmp_path, models, cache):
+    g, song, _ = song_graph(tmp_path, models)
+    add_output(g, "Song", song, y=200)
+    for node in g.nodes.values():
+        if node.values.get("name") in ("Vocals", "Other"):
+            g.set_value(node.id, "build", "off")
+    plan = make_plan(g, models, cache, has_key=False)  # nothing to pay for, so no key needed
+    assert plan.paid == [] and plan.separations == {} and plan.files == ["Song.wav"]
+    assert not any(step.kind for step in plan.steps)
+
+
+def test_a_separation_feeding_only_an_unused_row_of_an_align_is_not_planned(tmp_path, models, cache):
+    g = Graph()
+    song = add_input(g, tone(tmp_path / "song.wav"), "Song")
+    stem = add_input(g, tone(tmp_path / "stem.wav", seed=2), "Stem")
+    separate = add_separate(g, models, song)
+    unfinished = g.add_node("mvsep", 200, 200).id  # no model: a problem only if it's needed
+    g.connect(song, 0, unfinished, 0)
+    g.set_outputs(unfinished, [("vocals", "Vocals")])
+    align = g.add_node("align", 300, 0).id
+    g.connect(song, 0, align, 0)
+    g.connect(stem, 0, align, 1)
+    g.add_source(separate, 0, align)
+    g.add_source(unfinished, 0, align)
+    add_output(g, "Stem aligned", align, 0)
+    plan = make_plan(g, models, cache, has_key=False)
+    assert plan.paid == [] and plan.separations == {}
+
+    add_output(g, "Vocals aligned", align, 1, y=100)  # the separation's row, but not the unfinished node's
+    assert [job.source for job in make_plan(g, models, cache, has_key=True).paid] == ["Song"]

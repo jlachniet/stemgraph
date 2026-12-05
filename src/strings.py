@@ -205,7 +205,9 @@ THIRD_PARTY_SOFTWARE = [
     "{keyring}keyring{end}, MIT license, with {jaraco}jaraco.classes, jaraco.context and jaraco.functools{end}, MIT "
     "license, {more_itertools}more-itertools{end}, MIT license, and {pywin32_ctypes}pywin32-ctypes{end}, BSD license",
     "{numpy}NumPy{end}, BSD license",
-    "{soundfile}python-soundfile{end}, BSD license, with {libsndfile}libsndfile{end}, LGPL v2.1",
+    "{soundfile}python-soundfile{end}, BSD license, with {libsndfile}libsndfile{end}, LGPL v2.1, {flac}FLAC{end}, BSD "
+    "license, {lame}LAME{end}, LGPL v2, {mpg123}mpg123{end}, LGPL v2.1, {vorbis}Ogg Vorbis{end}, BSD license, and "
+    "{opus}Opus{end}, BSD license",
     "{soxr}python-soxr{end}, LGPL v2.1, with {libsoxr}libsoxr{end}, LGPL v2.1, and {pffft}PFFFT{end}, FFTPACK license",
     "{qt}Qt for Python{end} (PySide6), LGPL v3",
     "{radix_icons}Radix Icons{end} and {radix_colors}Radix Colors{end}, MIT license",
@@ -309,11 +311,58 @@ MVSEP_MAYBE_CHARGED = ("The connection to MVSEP was lost after the audio was sen
                        "it and charged for it. Check your history at mvsep.com.")
 MVSEP_DOWNLOAD_GONE = "MVSEP no longer has the result files."
 
+# --- Build dialog ---
+
+BUILD_TITLE = "Build {name}"
+BUILD_OUTPUTS_HEADING = "Outputs to build:"
+BUILD_OUTPUTS_HINT = "Ctrl-click or Shift-click to choose several."
+BUILD_OUTPUTS_TIP = "Ctrl-click to add or remove one, Shift-click or drag to choose a run of them, Ctrl+A for all"
+BUILD_FOLDER_CAPTION = "Folder:"
+BUILD_BROWSE = "Browse…"
+BUILD_OK = "Build"
+BUILD_FORMAT_CAPTION = "Format:"
+# {format} is a FORMAT_ label, {rate} and {target} RATE_ labels: "MP3 can't be 96 kHz, so files will be resampled to
+# 48 kHz."
+BUILD_RESAMPLED = "{format} can't be {rate}, so files will be resampled to {target}."
+FORMAT_WAV = "WAV"
+FORMAT_FLAC = "FLAC"
+FORMAT_MP3 = "MP3"
+FORMAT_VORBIS = "Ogg Vorbis"
+FORMAT_OPUS = "Opus"
+FORMAT_WAV_TIP = "Uncompressed; opens anywhere"
+FORMAT_FLAC_TIP = "Lossless and about half the size of WAV"
+FORMAT_MP3_TIP = "Lossy; plays almost anywhere"
+FORMAT_VORBIS_TIP = "Lossy; smaller than MP3 at the same quality"
+FORMAT_OPUS_TIP = "Lossy; the smallest at the same quality. Always 48 kHz."
+DEPTH_CAPTION = "Bit depth:"
+DEPTH_16_LABEL = "16-bit"
+DEPTH_24_LABEL = "24-bit"
+DEPTH_FLOAT_LABEL = "32-bit float"
+DEPTH_16_TIP = "CD quality"
+DEPTH_24_TIP = "Studio quality"
+DEPTH_FLOAT_TIP = "Keeps peaks above 0 dBFS, and every detail of the build's audio"
+FLAC_LEVEL_CAPTION = "Compression:"
+FLAC_LEVELS = {0: "0 (fastest)", 8: "8 (smallest)"}  # labels of some FLAC levels; the rest are just the number
+FLAC_LEVEL_TIP = "Higher levels make slightly smaller files, more slowly. All are lossless."
+BITRATE_MODE_CAPTION = "Bitrate mode:"
+BITRATE_CONSTANT = "Constant"
+BITRATE_VARIABLE = "Variable"
+BITRATE_CONSTANT_TIP = "The same bitrate throughout"
+BITRATE_VARIABLE_TIP = "More bits where the audio needs them; usually smaller files at the same quality"
+BITRATE_CAPTION = "Bitrate:"
+KBPS = "{kbps} kbps"
+QUALITY_CAPTION = "Quality:"
+MP3_QUALITY = "V{level} (about {kbps} kbps)"
+MP3_QUALITY_TIP = "LAME's variable bitrate quality: V0 is the best"
+VORBIS_QUALITY = "{level} (about {kbps} kbps)"
+VORBIS_QUALITY_TIP = "Vorbis quality: 10 is the best"
+
 # --- Before building ---
 
 CANT_BUILD_YET = "The project couldn't be built:\n\n{problems}"
 PROBLEM_ITEM = "• {problem}"
 NOTHING_TO_BUILD = "No output nodes are present"
+NOTHING_CHOSEN = "No outputs are chosen to build."
 OUTPUT_NOT_CONNECTED = 'Output "{output}" has nothing connected to it.'
 NODE_NOT_CONNECTED = "A {node} node has nothing connected to its input."
 NODE_INPUT_NOT_CONNECTED = "The {port} input of {node} has nothing connected to it."  # for nodes with several
@@ -394,6 +443,9 @@ STEP_PAN = "Panning {source} {pan}"  # {pan} is PAN_LEFT or PAN_RIGHT
 STEP_ALIGN = "Aligning {source} to {reference}"
 STEP_SUBTRACT = "Subtracting {minus} from {source}"  # {minus} names several as a Mix of them: "Vocals + Drums"
 STEP_MATCH = "Matching the level of {source} to {reference}"
+STEP_PREPARE = "Preparing {file}"
+STEP_PREPARE_RESAMPLE = "Preparing {file}, resampled from {rate} Hz to {target} Hz ({method})"
+STEP_LEVELS = "Checking levels"
 STEP_WRITE = "Writing {file}"
 STEP_SEND = "Preparing {source} for MVSEP ({model})"
 STEP_RESUME = "Picking up the earlier MVSEP job for {source}"  # started by a build that didn't finish
@@ -422,7 +474,11 @@ LOG_MONO = "{file} is mono; using it on both channels."
 LOG_SLOW = "This step may take several minutes."  # logged as a step known to be slow starts
 LOG_DRIFT_UNSURE = ("Couldn't measure the clock drift of {source} against {reference}, so it was aligned without "
                     "correcting drift.")
-LOG_PEAK = "{file} peaks at +{db:.1f} dBFS."
+LOG_TURNED_DOWN = "Turned every file down by {db} dB."  # {db}: "3", "2.5"
+LOG_LEFT_CLIPPING = "Left {files} to clip."  # {files}: "Vocals.wav", "Vocals.wav and Drums.wav", "3 files"
+LOG_LEFT_LOUD = "Left {files} peaking above 0 dBFS."  # for 32-bit float files, which keep the peaks
+FILES_COUNT = "{count} files"
+FILES_TWO = "{first} and {second}"
 LOG_ALIGN_LATER = "Moved {source} later by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_EARLIER = "Moved {source} earlier by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_ALREADY = "{source} already lines up with {reference}."
@@ -459,6 +515,23 @@ LOG_CANCELLED = "Cancelled. No files were written."
 LOG_DONE_ONE = "Done. Wrote 1 file to {folder}."
 LOG_DONE_MANY = "Done. Wrote {count} files to {folder}."
 CANT_WRITE_FILE = "Couldn't write {file}: {reason}."
+CANT_ENCODE = "Couldn't encode {file}: {reason}."
+
+# --- Clipping ---
+
+CLIP_TITLE = "Clipping"
+CLIP_ONE = "This file would clip:"
+CLIP_MANY = "These files would clip:"
+CLIP_ONE_FLOAT = "This file peaks above 0 dBFS:"
+CLIP_MANY_FLOAT = "These files peak above 0 dBFS:"
+CLIP_FILE = "{file}"
+CLIP_PEAK = "+{db:.2f} dBFS"
+CLIP_FLOAT_NOTE = "32-bit float files keep these peaks, but most players and apps will clip them."
+CLIP_GAIN_CAPTION = "Turn every file down by:"
+CLIP_RESULT = "The loudest file will then peak at {db} dBFS."  # {db}: "−0.04", "+0.50"
+CLIP_TURN_DOWN = "Turn Down"
+CLIP_LET_CLIP = "Let Clip"
+CLIP_KEEP = "Keep Peaks"  # Let Clip, for 32-bit float files
 CANT_WRITE_FOLDER = "Couldn't write to the export folder: {reason}."
 NO_MEMORY_LOAD = "There isn't enough memory to load {file}."
 NO_MEMORY_RESAMPLE = "There isn't enough memory to resample {file}."
@@ -481,5 +554,6 @@ SEPARATION_MISSING = "The saved MVSEP result for {source} can no longer be found
 SEPARATION_OUTPUT_MISSING = "MVSEP's result for {source} has no {output} output. It has: {outputs}."
 CANT_WRITE_TEMP = "Couldn't write {source} to a temporary file to send to MVSEP: {reason}."
 MVSEP_NO_REASON = "MVSEP gave no reason"
+NO_MEMORY_WRITE = "There isn't enough memory to write {file}."
 NO_MEMORY_COLLECT = "There isn't enough memory to load MVSEP's result for {source}."
 NO_MEMORY_BUILD = "There isn't enough memory to finish the build."

@@ -8,6 +8,7 @@ import pytest
 import soundfile
 
 import build
+import export
 import mvsep
 import paid
 import strings
@@ -148,7 +149,8 @@ def separable(w: MainWindow, tmp_path, models) -> None:
 @pytest.fixture
 def win(qapp, monkeypatch, tmp_path):
     w = MainWindow()
-    monkeypatch.setattr(window, "choose_export_folder", lambda parent, start: str(tmp_path))
+    monkeypatch.setattr(window, "choose_build", lambda parent, graph, name, start, chosen: export.BuildChoice(
+        {n.id: True for n in graph.nodes.values() if n.type_key == "output"}, str(tmp_path), chosen))
     yield w
     w._saved = None
     w.is_modified = lambda: False
