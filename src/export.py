@@ -40,6 +40,10 @@ from graph import RATES, SETTINGS, Graph
 MARGIN = 16
 CAPTION_GAP = 16  # between a caption and its field, as in Settings
 FOLDER_GAP = 8  # between the folder's caption, its box and Browse
+BROWSE_PAD = 8  # either side of Browse's text: narrower than a standard button, leaving the folder more room
+SECTION_GAP = MARGIN  # between the folder, the Outputs and the format
+HEADING_GAP = 4  # between "Outputs to build:" and its list
+OPTION_GAP = 4  # between the format's rows
 OUTPUT_ROWS = 10  # a longer list of Outputs scrolls
 ROW_PAD = 6  # from the Output list's border to a row's text
 FIELD_WIDTH = 10 * GRID  # of the dropdowns
@@ -137,29 +141,29 @@ class BuildDialog(QDialog):
         self.browse_button = QPushButton(strings.BUILD_BROWSE)
         self.browse_button.setAutoDefault(False)
         self.browse_button.clicked.connect(self._browse)
+        standard = self.browse_button.sizeHint().width()
+        self.browse_button.setFixedWidth(
+            self.browse_button.fontMetrics().horizontalAdvance(strings.BUILD_BROWSE) + 2 * BROWSE_PAD)
+        self.folder.setMinimumWidth(FOLDER_WIDTH + standard - self.browse_button.width())  # the room Browse gave up
         folder_row.addWidget(QLabel(strings.BUILD_FOLDER_CAPTION))
         folder_row.addWidget(self.folder, 1)
         folder_row.addWidget(self.browse_button)
         layout.addLayout(folder_row)
-        layout.addSpacing(MARGIN + 8)
+        layout.addSpacing(SECTION_GAP)
 
         layout.addWidget(QLabel(strings.BUILD_OUTPUTS_HEADING))
-        layout.addSpacing(8)
+        layout.addSpacing(HEADING_GAP)
         names = build.output_names(graph)
         self.outputs = OutputList({node_id: name.strip() for node_id, name in names.items()},
                                   {node_id: graph.nodes[node_id].builds for node_id in names})
         self.outputs.itemSelectionChanged.connect(self._update_build)
         layout.addWidget(self.outputs)
-        layout.addSpacing(8)
-        hint = QLabel(strings.BUILD_OUTPUTS_HINT)
-        hint.setStyleSheet(f"color: {MENU_HEADING};")
-        layout.addWidget(hint)
-        layout.addSpacing(MARGIN + 8)
+        layout.addSpacing(SECTION_GAP)
 
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(CAPTION_GAP)
-        grid.setVerticalSpacing(8)
+        grid.setVerticalSpacing(OPTION_GAP)
         grid.setColumnStretch(1, 1)
         self.format_field = choice_field("format", formats.FORMAT_CHOICES, self.export.format)
         self._style(self.format_field)

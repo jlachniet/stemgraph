@@ -322,7 +322,6 @@ MVSEP_DOWNLOAD_GONE = "MVSEP no longer has the result files."
 
 BUILD_TITLE = "Build {name}"
 BUILD_OUTPUTS_HEADING = "Outputs to build:"
-BUILD_OUTPUTS_HINT = "Ctrl-click or Shift-click to choose several."
 BUILD_OUTPUTS_TIP = "Ctrl-click to add or remove one, Shift-click or drag to choose a run of them, Ctrl+A for all"
 BUILD_FOLDER_CAPTION = "Folder:"
 BUILD_BROWSE = "Browse…"
