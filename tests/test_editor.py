@@ -12,11 +12,14 @@ import strings
 from catalog import catalog
 from editor import (
     CAPTION_GAP,
+    CATEGORY_COLORS,
+    CATEGORY_STRIP,
     CHOICE_CHROME,
     FIELD_STYLE,
     FIT_MARGIN,
     INPUT_SPACING,
     MAX_LIST_ROWS,
+    NODE_CATEGORIES,
     PLACEHOLDER_TEXT,
     PORT,
     SEPARATE_MAX_WIDTH,
@@ -173,6 +176,27 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
     assert entries == ["input", "output", None, "align", "gain", "invert", "map_channels", "match", "mix", "mvsep",
                        "pan", "split_mid_side", "subtract"]
+
+
+# --- Node categories ---
+
+
+def test_every_node_type_has_a_category_with_a_colour():
+    assert set(NODE_CATEGORIES) == set(NODE_TYPES)
+    assert set(NODE_CATEGORIES.values()) == set(CATEGORY_COLORS)
+
+
+def test_node_is_drawn_with_its_category_strip(view, qapp):
+    add_node(view, "mvsep")
+    item = next(iter(view.scene().node_items.values()))
+    view.centerOn(item)
+    qapp.processEvents()
+    image = view.viewport().grab().toImage()
+    top = view.mapFromScene(item.mapToScene(QPointF(item.width / 2, CATEGORY_STRIP / 2)))
+    below = view.mapFromScene(item.mapToScene(QPointF(item.width / 2, CATEGORY_STRIP + 4)))
+    ratio = image.devicePixelRatio()
+    assert image.pixelColor(int(top.x() * ratio), int(top.y() * ratio)) == CATEGORY_COLORS["separate"]
+    assert image.pixelColor(int(below.x() * ratio), int(below.y() * ratio)) == editor.NODE_TITLE
 
 
 # --- Node fields ---

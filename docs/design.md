@@ -7,6 +7,18 @@ Icons come from [Radix Icons](https://github.com/radix-ui/icons). SVGs are copie
 
 ## Nodes
 
+Every node type belongs to a category, shown as a 2px strip of its colour along the top of the title bar
+(`NODE_CATEGORIES` and `CATEGORY_COLORS` in `editor.py`). Give a new node type one of these. If none fits, you
+may propose a new category with its own colour, distinct from the others, but ask the user before adding it.
+
+| Category | Nodes | Colour |
+|---|---|---|
+| Input | Input | blue-9 |
+| Output | Output | grass-9 |
+| Separate | MVSEP, Split Center/Side, Subtract | purple-9 |
+| Line up | Align, Match Level | orange-9 |
+| Mix | Mix, Gain, Pan, Invert, Map Channels | pink-8 (pink-9 is too bright beside the others) |
+
 A suboption is a node option that only shows while another option is set a certain way: a checkbox that's checked,
 or a dropdown on certain choices. On an MVSEP node, every option of the chosen model is a suboption of Model, since
 the model decides which options there are; Category and Model aren't. Indent a suboption's caption and box (or its

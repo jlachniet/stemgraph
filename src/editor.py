@@ -183,6 +183,25 @@ DISABLED_TEXT = "#606060"        # gray-8
 ACTIVE_BACKGROUND = "#3a3a3a"    # gray-6, the current cursor mode's button
 HOVER_BACKGROUND = "#2a2a2a"     # gray-4
 
+# Each node type's category, shown as a coloured strip along the top of its title bar (see docs/design.md).
+# Every node type needs one.
+CATEGORY_COLORS = {
+    "input": QColor("#0090ff"),     # blue-9
+    "output": QColor("#46a758"),    # grass-9, like the Build button that builds it
+    "separate": QColor("#8e4ec6"),  # purple-9
+    "line_up": QColor("#f76b15"),   # orange-9
+    "mix": QColor("#a84885"),       # pink-8: pink-9 is too bright beside the others
+}
+NODE_CATEGORIES = {
+    "input": "input",
+    "output": "output",
+    "mvsep": "separate", "split_mid_side": "separate", "subtract": "separate",
+    "align": "line_up", "match": "line_up",
+    "mix": "mix", "gain": "mix", "pan": "mix", "invert": "mix", "map_channels": "mix",
+}
+CATEGORY_STRIP = 2  # px tall
+OUTLINE_WIDTH = 2  # a node's border, half of it inside the node
+
 MENU_BAR_BACKGROUND = "#222222"  # gray-3
 MENU_BAR_HOVER = "#313131"       # gray-5
 MENU_BACKGROUND = "#313131"      # gray-5, lifted off both the canvas and the menu bar
@@ -1239,9 +1258,12 @@ class NodeItem(ShiftSelects, QGraphicsItem):
         painter.restore()
 
         outline = PORT if self.drop_target else SELECTED if self.isSelected() else NODE_BORDER
-        painter.setPen(QPen(outline, 2))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(self.rect, 4, 4)
+        if outline == NODE_BORDER:  # the strip covers the inner half of the plain border
+            self._paint_outline(painter, outline)
+            self._paint_strip(painter, 0)
+        else:  # but sits just inside a highlighted one, so neither hides the other
+            self._paint_outline(painter, outline)
+            self._paint_strip(painter, OUTLINE_WIDTH / 2)
 
         painter.setPen(TEXT)
         painter.drawText(title.adjusted(8, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, self.node.type.title)
@@ -1273,6 +1295,21 @@ class NodeItem(ShiftSelects, QGraphicsItem):
             label = QRectF(left, GRID * (top + row), self.width - 10 - left, GRID)
             text = metrics.elidedText(name, Qt.ElideRight, int(label.width()))
             painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, text)
+
+    def _paint_outline(self, painter: QPainter, color: QColor) -> None:
+        painter.setPen(QPen(color, OUTLINE_WIDTH))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(self.rect, 4, 4)
+
+    def _paint_strip(self, painter: QPainter, top: float) -> None:
+        """The node's category colour along the top of its title bar, `top` px down, following its rounded
+        corners."""
+        painter.save()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(CATEGORY_COLORS[NODE_CATEGORIES[self.node.type_key]])
+        painter.setClipRect(QRectF(0, top, self.width, CATEGORY_STRIP))
+        painter.drawRoundedRect(self.rect, 4, 4)
+        painter.restore()
 
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionChange:
