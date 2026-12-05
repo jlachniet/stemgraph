@@ -44,6 +44,7 @@ MID_SIDE = "mid_side"
 BOTH = ""
 LEFT = "left"
 RIGHT = "right"
+MONO = "mono"
 CORRELATION = "correlation"
 DRIFT = "drift"
 SUBSAMPLE = ""
@@ -62,6 +63,17 @@ CHOICES = {
         (BOTH, strings.CHANNELS_BOTH, strings.CHANNELS_BOTH_TIP),
         (LEFT, strings.CHANNELS_LEFT, strings.CHANNELS_LEFT_TIP),
         (RIGHT, strings.CHANNELS_RIGHT, strings.CHANNELS_RIGHT_TIP),
+    ),
+    # A Map Channels node's: what each of its output's channels is taken from. Both list Left, Right, Mono.
+    "left": (
+        ("", strings.CHANNELS_LEFT, strings.TAKES_LEFT_TIP),
+        (RIGHT, strings.CHANNELS_RIGHT, strings.TAKES_RIGHT_TIP),
+        (MONO, strings.CHANNELS_MONO, strings.TAKES_MONO_TIP),
+    ),
+    "right": (
+        (LEFT, strings.CHANNELS_LEFT, strings.TAKES_LEFT_TIP),
+        ("", strings.CHANNELS_RIGHT, strings.TAKES_RIGHT_TIP),
+        (MONO, strings.CHANNELS_MONO, strings.TAKES_MONO_TIP),
     ),
     "alignment": (
         (AUTO, strings.ALGORITHM_AUTO, ""),
@@ -212,6 +224,9 @@ NODE_TYPES = {
     "split_mid_side": NodeType(
         strings.NODE_SPLIT_CENTER_SIDE, (strings.PORT_AUDIO,), (strings.PORT_CENTER, strings.PORT_SIDE),
         fields=("algorithm",),
+    ),
+    "map_channels": NodeType(
+        strings.NODE_MAP_CHANNELS, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("left", "right"),
     ),
     "invert": NodeType(strings.NODE_INVERT, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), fields=("channels",)),
     "mix": NodeType(strings.NODE_MIX, (strings.PORT_AUDIO,), (strings.PORT_AUDIO,), growing=True),

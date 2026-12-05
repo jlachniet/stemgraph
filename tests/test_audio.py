@@ -206,6 +206,18 @@ def test_invert_flips_only_the_given_channels(channels):
         assert np.array_equal(y[:, channel], expected)
 
 
+@pytest.mark.parametrize("left", [0, 1, None])
+@pytest.mark.parametrize("right", [0, 1, None])
+def test_route_channels_takes_each_side_from_a_channel_or_their_average(left, right):
+    x = np.random.default_rng(10).uniform(-1, 1, (1000, 2))
+    original = x.copy()
+    y = audio.route_channels(x, left, right)
+    assert np.array_equal(x, original)  # the input is left alone
+    mono = (x[:, 0] + x[:, 1]) / 2
+    for channel, taken in enumerate((left, right)):
+        assert np.array_equal(y[:, channel], mono if taken is None else x[:, taken])
+
+
 def test_gain_scales_by_decibels():
     x = np.random.default_rng(11).uniform(-1, 1, (1000, 2))
     original = x.copy()

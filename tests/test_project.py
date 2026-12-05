@@ -377,6 +377,16 @@ def test_invert_channels_round_trip_and_both_is_not_saved():
     assert loaded.nodes[invert.id].values["channels"] == "left"
 
 
+def test_map_channels_round_trip_and_defaults_are_not_saved():
+    graph = Graph()
+    channels = graph.add_node("map_channels", 0, 0)
+    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
+    graph.set_value(channels.id, "left", "mono")
+    graph.set_value(channels.id, "right", "left")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[channels.id].values == {"left": "mono", "right": "left"}
+
+
 def test_align_choices_round_trip_and_defaults_are_not_saved():
     graph = Graph()
     align = graph.add_node("align", 0, 0)

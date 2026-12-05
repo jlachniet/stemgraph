@@ -157,7 +157,7 @@ BAND_SCROLL_INTERVAL = 16  # ms between selection-box scrolling ticks
 # group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
 MENU_GROUPS = [
     ["input", "output"],
-    ["align", "gain", "invert", "match", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
+    ["align", "gain", "invert", "map_channels", "match", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
 ]
 
 # Radix Colors dark scales (see docs/design.md)
@@ -528,6 +528,8 @@ FIELD_CAPTIONS = {
     "name": strings.NAME_CAPTION,
     "algorithm": strings.ALGORITHM_CAPTION,
     "channels": strings.CHANNELS_CAPTION,
+    "left": strings.LEFT_CAPTION,
+    "right": strings.RIGHT_CAPTION,
     "gain": strings.GAIN_CAPTION,
     "pan": strings.PAN_CAPTION,
     "alignment": strings.ALGORITHM_CAPTION,

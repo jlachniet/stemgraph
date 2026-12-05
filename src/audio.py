@@ -358,6 +358,13 @@ def invert(x: np.ndarray, channels: tuple[int, ...]) -> np.ndarray:
     return y
 
 
+def route_channels(x: np.ndarray, left: int | None, right: int | None) -> np.ndarray:
+    """Stereo audio whose left and right channels are each taken from one of `x`'s channels (a column index), or
+    with None, from their average (L + R)/2, the classic split's mid. `x` is left alone."""
+    mono = (x[:, 0] + x[:, 1]) / 2 if left is None or right is None else None
+    return np.column_stack([mono if channel is None else x[:, channel] for channel in (left, right)])
+
+
 def gain(x: np.ndarray, db: float) -> np.ndarray:
     """A copy of `x` made `db` decibels louder (quieter if negative)."""
     return x * 10 ** (db / 20)

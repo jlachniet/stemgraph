@@ -32,6 +32,7 @@ from graph import (
     KEEP,
     LEFT,
     MID_SIDE,
+    MONO,
     PAN_RANGE,
     RATES,
     RIGHT,
@@ -207,6 +208,8 @@ def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> 
     _output_inputs): "Song center", "Song inverted", "Song − Instrumental"."""
     if node.type_key == "invert":
         return strings.SOURCE_INVERTED.format(source=sources[0])
+    if node.type_key == "map_channels":
+        return _channels_name(node, sources[0])
     if node.type_key == "gain":
         return strings.SOURCE_GAIN.format(source=sources[0], gain=signed_db(node.level("gain")))
     if node.type_key == "pan":
@@ -224,6 +227,42 @@ def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> 
     if node.type_key == "match":
         return strings.SOURCE_MATCHED.format(source=sources[1])  # (sources[0] is the reference)
     return strings.SOURCE_OUTPUT.format(source=sources[0], port=graph.output_labels(node.id)[output])
+
+
+def _routing(node: Node) -> tuple[int | None, int | None]:
+    """What a Map Channels node's left and right output channels are taken from, as audio.route_channels takes them: an
+    input channel's index, or None for their average."""
+    def channel(name: str, default: int) -> int | None:
+        return {"": default, LEFT: 0, RIGHT: 1, MONO: None}[node.choice(name)]
+    return channel("left", 0), channel("right", 1)
+
+
+def _channels_name(node: Node, source: str) -> str:
+    """A Map Channels node's output named after its source and what it does: "Song channels swapped", "Song left
+    channel", "Song mono"; just "Song" if it leaves the channels as they are."""
+    routing = _routing(node)
+    if routing == (0, 1):
+        return source
+    if routing == (1, 0):
+        return strings.SOURCE_SWAPPED.format(source=source)
+    if routing == (None, None):
+        return strings.SOURCE_MONO.format(source=source)
+    if routing[0] == routing[1]:
+        channel = strings.CHANNEL_LEFT if routing[0] == 0 else strings.CHANNEL_RIGHT
+        return strings.SOURCE_CHANNEL.format(source=source, channel=channel)
+    return strings.SOURCE_REROUTED.format(source=source)
+
+
+def _channels_step(routing: tuple[int | None, int | None], source: str) -> str:
+    """The step label of a Map Channels node that changes its source's channels (see _channels_name)."""
+    if routing == (1, 0):
+        return strings.STEP_SWAP.format(source=source)
+    if routing == (None, None):
+        return strings.STEP_MONO.format(source=source)
+    if routing[0] == routing[1]:
+        channel = strings.CHANNEL_LEFT if routing[0] == 0 else strings.CHANNEL_RIGHT
+        return strings.STEP_COPY_CHANNEL.format(source=source, channel=channel)
+    return strings.STEP_REROUTE.format(source=source)
 
 
 def _subtract_name(node: Node, sources: list[str]) -> str:
@@ -743,6 +782,18 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 steps.append(Step(strings.STEP_INVERT.format(source=name), _invert(source, key, name, channels),
                                   uses=(source,), makes=(key,)))
             return key
+        if node.type_key == "map_channels":
+            source = require(*feeds[(node_id, 0)])
+            routing = _routing(node)
+            if routing == (0, 1):  # nothing to change
+                return source
+            key = ("node", node_id, 0)
+            if key not in done:
+                done.add(key)
+                name = describe(*feeds[(node_id, 0)])
+                steps.append(Step(_channels_step(routing, name), _route(source, key, name, *routing),
+                                  uses=(source,), makes=(key,)))
+            return key
         if node.type_key == "gain":
             source = require(*feeds[(node_id, 0)])
             db = node.level("gain")
@@ -1003,6 +1054,16 @@ def _invert(source: tuple, key: tuple, name: str, channels: tuple[int, ...]):
             ctx.store[key] = audio.invert(ctx.store[source], channels)
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_INVERT.format(source=name)) from None
+        return []
+    return action
+
+
+def _route(source: tuple, key: tuple, name: str, left: int | None, right: int | None):
+    def action(ctx: Context) -> list:
+        try:
+            ctx.store[key] = audio.route_channels(ctx.store[source], left, right)
+        except MemoryError:
+            raise BuildError(strings.NO_MEMORY_CHANNELS.format(source=name)) from None
         return []
     return action
 

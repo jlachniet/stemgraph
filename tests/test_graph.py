@@ -136,6 +136,19 @@ def test_invert_channels_is_a_choice_defaulting_to_both():
         graph.set_value(invert.id, "channels", "middle")
 
 
+def test_map_channels_defaults_to_left_and_right_as_they_are():
+    graph = Graph()
+    channels = graph.add_node("map_channels", 0, 0)
+    assert (channels.choice("left"), channels.choice("right")) == ("", "")
+    graph.set_value(channels.id, "left", "right")
+    graph.set_value(channels.id, "right", "mono")
+    assert (channels.choice("left"), channels.choice("right")) == ("right", "mono")
+    with pytest.raises(ValueError):
+        graph.set_value(channels.id, "left", "left")  # the default is stored as ""
+    with pytest.raises(ValueError):
+        graph.set_value(channels.id, "right", "middle")
+
+
 def test_gain_is_a_level_in_db_defaulting_to_0():
     graph = Graph()
     gain = graph.add_node("gain", 0, 0)

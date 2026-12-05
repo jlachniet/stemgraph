@@ -171,8 +171,8 @@ def test_canvas_menu_keeps_node_types_in_a_submenu(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "align", "gain", "invert", "match", "mix", "mvsep", "pan",
-                       "split_mid_side", "subtract"]
+    assert entries == ["input", "output", None, "align", "gain", "invert", "map_channels", "match", "mix", "mvsep",
+                       "pan", "split_mid_side", "subtract"]
 
 
 # --- Node fields ---
@@ -250,6 +250,19 @@ def test_invert_channels_is_a_dropdown_defaulting_to_both(view):
     assert field.currentIndex() == 0
     field.setCurrentIndex(2)
     assert graph.nodes[invert.id].values["channels"] == "right"
+
+
+def test_map_channels_has_two_dropdowns_defaulting_to_left_and_right(view):
+    graph = Graph()
+    channels = graph.add_node("map_channels", 0, 0)
+    view.set_graph(graph, ViewState())
+    left, right = (proxy.widget() for proxy in view.scene().node_items[channels.id].fields)
+    assert [left.itemText(i) for i in range(left.count())] == ["Left", "Right", "Mono"]
+    assert [right.itemText(i) for i in range(right.count())] == ["Left", "Right (default)", "Mono"]
+    assert (left.currentIndex(), right.currentIndex()) == (0, 1)
+    left.setCurrentIndex(2)
+    right.setCurrentIndex(2)
+    assert graph.nodes[channels.id].values == {"left": "mono", "right": "mono"}
 
 
 def test_gain_is_a_slider_and_a_number_box_kept_in_step(view):
