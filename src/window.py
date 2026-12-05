@@ -23,6 +23,7 @@ import export
 import formats
 import paid
 import strings
+from alignments import AlignmentCache
 from catalog import catalog, data_folder
 from editor import (
     DRAG,
@@ -162,6 +163,7 @@ class MainWindow(QMainWindow):
         self.store = separation_store()
         self.store.prune()
         self.separations = SeparationCache(self.store)  # the open project's MVSEP separations
+        self.alignments = AlignmentCache()  # and the alignments its builds found
         self.view = EditorView(new_graph())
         self.view.scene_replaced.connect(self._watch_scene)
         self.setCentralWidget(self.view)
@@ -294,7 +296,8 @@ class MainWindow(QMainWindow):
         self._update_edit_actions()
 
     def is_modified(self) -> bool:
-        return snapshot(self.view.scene().graph) != self._saved or self.separations.dirty
+        return (snapshot(self.view.scene().graph) != self._saved or self.separations.dirty
+                or self.alignments.dirty)
 
     def _display_name(self) -> str:
         return Path(self.path).stem if self.path else strings.UNTITLED
@@ -303,12 +306,14 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(strings.WINDOW_TITLE.format(name=self._display_name(), app=strings.APP_NAME))
         self.setWindowModified(self.is_modified())
 
-    def _show(self, graph: Graph, view: ViewState, path: str | None, index: Index | None = None) -> None:
-        """Make `graph` the open project, saved at `path` with the separations `index`."""
+    def _show(self, graph: Graph, view: ViewState, path: str | None, index: Index | None = None,
+              alignments: AlignmentCache | None = None) -> None:
+        """Make `graph` the open project, saved at `path` with the separations `index` and `alignments`."""
         self._close_panel()
         self.view.set_graph(graph, view)
         self.path = path
         self.separations = SeparationCache(self.store, path, index)
+        self.alignments = alignments or AlignmentCache()
         self._saved = snapshot(graph)
         self._export_dir = None
         self._update_title()
@@ -423,12 +428,12 @@ class MainWindow(QMainWindow):
 
     def _open_path(self, path: str) -> None:
         try:
-            graph, view, index = load(path)
+            graph, view, index, alignments = load(path)
         except (ProjectError, OSError) as error:
             reason = error if isinstance(error, ProjectError) else (error.strerror or error)
             show_error(self, strings.CANT_OPEN.format(file=Path(path).name, reason=reason))
             return
-        self._show(graph, view, path, index)
+        self._show(graph, view, path, index, alignments)
         self._add_recent(path)
 
     def save(self) -> bool:
@@ -452,7 +457,7 @@ class MainWindow(QMainWindow):
         try:
             QApplication.setOverrideCursor(Qt.WaitCursor)  # copying the separations' stems can take a moment
             try:
-                save(graph, self.view.view_state(), path, self.separations)
+                save(graph, self.view.view_state(), path, self.separations, self.alignments)
             finally:
                 QApplication.restoreOverrideCursor()
         except OSError as error:
@@ -487,9 +492,11 @@ class MainWindow(QMainWindow):
             return
         app_settings().setValue(EXPORT_FORMAT_KEY, json.dumps(choice.export.to_dict()))
         scene.set_values([(node_id, "build", "" if built else OFF) for node_id, built in choice.outputs.items()])
-        QApplication.setOverrideCursor(Qt.WaitCursor)  # separating an Input reads its whole file, to find it saved
+        # Separating or aligning an Input's audio reads its whole file, to find it saved.
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            plan = build.make_plan(scene.graph, catalog(), self.separations, bool(token), choice.export)
+            plan = build.make_plan(scene.graph, catalog(), self.separations, bool(token), choice.export,
+                                   self.alignments)
         except build.BuildProblems as error:
             QApplication.restoreOverrideCursor()
             self._show_problems(error.problems)

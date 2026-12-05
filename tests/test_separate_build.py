@@ -802,7 +802,7 @@ def test_a_project_builds_from_its_saved_separation_after_mvsep_removes_the_mode
     without.set_data([entry for entry in data if str(entry.get("render_id")) != "40"])
     assert without.model("40") is None and without.models
 
-    loaded, _, index = load(path)
+    loaded, _, index, _ = load(path)
     reopened = SeparationCache(SeparationStore(str(tmp_path / "new store")), path, index)
     again = make_plan(loaded, without, reopened, has_key=False)  # no key needed: nothing to pay for
     assert again.paid == []

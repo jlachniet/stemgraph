@@ -13,12 +13,15 @@ compresses, and stored members can be read without unpacking them. project.json 
       "separations": {"entries": {"<key>": {"model": "40", "model_name": "BS Roformer", "options": {}, "job": "…",
                                             "date": "2026-12-04 12:00:00", "outputs": {"vocals": "Vocals"}}},
                       "latest": {"2": "<key>"}},
+      "alignments": {"entries": {"<key>": {"speed": 1.0, "lag": -12.5, "sign": 1, "sure": true}},
+                     "latest": {"3/1": "<key>"}},
       "view": {"zoom": 1.0, "center": [0, 0]}
     }
 
 "settings" holds the project-wide settings (see graph.SETTINGS) that aren't on their defaults, and is left out
 when none are. "separations" lists the separations whose stems the file holds, and which one each node used last;
-it is left out when there are none.
+it is left out when there are none. "alignments" lists the alignments builds found (see alignments.py), and which
+one each Align or Subtract input ("<node id>/<input>") used last; it too is left out when there are none.
 
 File paths in node values are stored relative to the project file where possible, so a project folder can be
 moved together with its audio. In memory they are always absolute.
@@ -34,6 +37,7 @@ import zlib
 from dataclasses import dataclass
 
 import strings
+from alignments import AlignmentCache
 from graph import AUTO, AUTO_CHOICE, AUTO_HIDES, NODE_TYPES, SETTINGS, Graph, in_order, parse_outputs
 from separations import Index, Separation, SeparationCache, member
 
@@ -81,8 +85,9 @@ def path_from_file(path: str, project_dir: str) -> str:
 
 # --- Writing ---
 
-def dumps(graph: Graph, view: ViewState, project_path: str, separations: Index | None = None) -> str:
-    """project.json for a project saved at `project_path`, keeping `separations`."""
+def dumps(graph: Graph, view: ViewState, project_path: str, separations: Index | None = None,
+          alignments: AlignmentCache | None = None) -> str:
+    """project.json for a project saved at `project_path`, keeping `separations` and `alignments`."""
     project_dir = os.path.dirname(os.path.abspath(project_path))
     nodes = []
     for node in sorted(graph.nodes.values(), key=lambda n: n.id):
@@ -113,20 +118,25 @@ def dumps(graph: Graph, view: ViewState, project_path: str, separations: Index |
             "entries": {key: entry.to_json() for key, entry in sorted(separations.entries.items())},
             "latest": {str(node_id): key for node_id, key in sorted(separations.latest.items())},
         }
+    if alignments and alignments.entries:
+        data["alignments"] = alignments.to_json()
     data |= {
         "view": {"zoom": view.zoom, "center": [round(view.center_x, 2), round(view.center_y, 2)]},
     }
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def save(graph: Graph, view: ViewState, path: str, cache: SeparationCache | None = None) -> Index:
-    """Write a project file, with the separations of `cache` that it keeps (see SeparationCache.retained), and
-    return those. Writes a temporary file first, so a failed save never damages an existing file.
+def save(graph: Graph, view: ViewState, path: str, cache: SeparationCache | None = None,
+         alignments: AlignmentCache | None = None) -> Index:
+    """Write a project file, with the separations of `cache` and the alignments of `alignments` that it keeps (see
+    SeparationCache.retained and AlignmentCache.retained), and return the separations. Writes a temporary file
+    first, so a failed save never damages an existing file.
 
     Raises OSError if the file can't be written, or if a separation's stems can't be read.
     """
     index = cache.retained(graph.nodes) if cache else Index()
-    text = dumps(graph, view, path, index)
+    kept = alignments.retained(graph.nodes) if alignments else AlignmentCache()
+    text = dumps(graph, view, path, index, kept)
     directory = os.path.dirname(os.path.abspath(path))
     fd, temp = tempfile.mkstemp(prefix=".", suffix=EXTENSION + ".tmp", dir=directory)
     try:
@@ -150,6 +160,8 @@ def save(graph: Graph, view: ViewState, path: str, cache: SeparationCache | None
         raise
     if cache:
         cache.saved(path, index)
+    if alignments:
+        alignments.saved(kept)
     return index
 
 
@@ -284,9 +296,17 @@ def _index(data: dict, members: set[str]) -> Index:
     return Index(entries, latest)
 
 
-def load(path: str) -> tuple[Graph, ViewState, Index]:
-    """Read a project file: the graph, the view, and the separations it holds (whose stems stay in the file, see
-    SeparationCache.open). Raises ProjectError for invalid files and OSError if it can't be read."""
+def _alignments(data: dict) -> AlignmentCache:
+    try:
+        return AlignmentCache.from_json(data.get("alignments", {}))
+    except ValueError:
+        raise ProjectError(strings.INVALID_VALUE) from None
+
+
+def load(path: str) -> tuple[Graph, ViewState, Index, AlignmentCache]:
+    """Read a project file: the graph, the view, the separations it holds (whose stems stay in the file, see
+    SeparationCache.open) and its alignments. Raises ProjectError for invalid files and OSError if it can't be
+    read."""
     try:
         with zipfile.ZipFile(path) as archive:
             raw = archive.read(PROJECT_MEMBER)
@@ -301,4 +321,4 @@ def load(path: str) -> tuple[Graph, ViewState, Index]:
         raise ProjectError(strings.NOT_A_PROJECT_OR_DAMAGED) from None
     data = _parse(text)
     graph, view = _graph(data, path)
-    return graph, view, _index(data, members)
+    return graph, view, _index(data, members), _alignments(data)

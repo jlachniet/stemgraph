@@ -502,6 +502,7 @@ LOG_LEFT_CLIPPING = "Left {files} to clip."  # {files}: "Vocals.wav", "Vocals.wa
 LOG_LEFT_LOUD = "Left {files} peaking above 0 dBFS."  # for 32-bit float files, which keep the peaks
 FILES_COUNT = "{count} files"
 FILES_TWO = "{first} and {second}"
+LOG_ALIGN_SAVED = "Used the alignment of {source} to {reference} that an earlier build found."
 LOG_ALIGN_LATER = "Moved {source} later by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_EARLIER = "Moved {source} earlier by {samples} ({ms:.3f} ms)."
 LOG_ALIGN_ALREADY = "{source} already lines up with {reference}."

@@ -49,7 +49,7 @@ def test_round_trip(tmp_path):
     path = str(tmp_path / "song.sgp")
     graph = sample(tmp_path.as_posix())
     save(graph, ViewState(1.5, 12.5, -48), path)
-    loaded, view, index = load(path)
+    loaded, view, index, _ = load(path)
     assert snapshot(loaded) == snapshot(graph)
     assert view == ViewState(1.5, 12.5, -48)
     assert index.entries == {} and index.latest == {}
@@ -67,7 +67,7 @@ def test_an_output_left_out_of_builds_stays_left_out(tmp_path):
         assert all("build" not in node["values"] for node in json.loads(archive.read(PROJECT_MEMBER))["nodes"])
     graph.set_value(out.id, "build", "off")
     save(graph, ViewState(), path)
-    loaded, _, _ = load(path)
+    loaded, _, _, _ = load(path)
     assert not loaded.nodes[out.id].builds and snapshot(loaded) == snapshot(graph)
 
 
@@ -123,7 +123,7 @@ def test_separations_are_saved_into_the_file_and_read_back(tmp_path):
         assert archive.getinfo(member(KEY_A, "vocals")).compress_type == zipfile.ZIP_STORED
 
     # The stems come from the file, even once the per-user store has lost them.
-    _, _, index = load(path)
+    _, _, index, _ = load(path)
     assert index.latest == {node.id: KEY_A}
     assert index.entries[KEY_A].outputs == {"vocals": "Vocals", "instrum": "Instrumental"}
     shutil.rmtree(tmp_path / "store")
@@ -169,7 +169,7 @@ def test_a_separation_missing_its_stems_is_left_out(tmp_path):
     damaged = tmp_path / "damaged.sgp"
     with zipfile.ZipFile(path) as source, zipfile.ZipFile(damaged, "w") as target:
         target.writestr(PROJECT_MEMBER, source.read(PROJECT_MEMBER))
-    _, _, index = load(str(damaged))
+    _, _, index, _ = load(str(damaged))
     assert index.entries == {} and index.latest == {}
 
 

@@ -26,6 +26,7 @@ import formats
 import mvsep
 import remote
 import strings
+from alignments import Alignment, AlignmentCache
 from graph import (
     DRIFT,
     EXHAUSTIVE,
@@ -113,6 +114,7 @@ class Context:
     gain: float = 0.0                              # dB every file is turned down by
     cache: SeparationCache | None = None           # the project's MVSEP separations
     runner: remote.SeparationRunner | None = None  # gets separations from MVSEP in the background
+    alignments: AlignmentCache | None = None       # the project's alignments, which steps use and add to
 
 
 @dataclass
@@ -162,6 +164,7 @@ class Plan:
     paid: list[PaidJob] = field(default_factory=list)  # separations to confirm, those already paid for included
     separations: dict[int, str] = field(default_factory=dict)  # Separate node id -> the key of its separation
     cache: SeparationCache | None = None
+    alignments: AlignmentCache | None = None
 
     @property
     def credits(self) -> int:
@@ -376,7 +379,7 @@ def _needed(graph: Graph, outputs: list[Node]) -> tuple[set[int], set[tuple[int,
 
 
 def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, has_key: bool = False,
-              export: formats.Export | None = None) -> Plan:
+              export: formats.Export | None = None, alignments: AlignmentCache | None = None) -> Plan:
     """Check the graph and list the steps to build the Outputs chosen to be built, in the format `export`
     (formats.DEFAULT if None). Raises BuildProblems listing everything that's wrong.
 
@@ -384,6 +387,10 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
     (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the project's separations and
     `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file, to tell
     whether it has been separated before.
+
+    `alignments` are the project's alignments: an alignment found before is applied again rather than searched for,
+    and each one the build uses is added (see alignments.py). Telling whether one was found before reads the whole
+    of every Input file it depends on.
     """
     export = export or formats.DEFAULT
     every = sorted((n for n in graph.nodes.values() if n.type_key == "output"), key=lambda n: (n.y, n.x, n.id))
@@ -462,9 +469,11 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationCache | None = None, 
 
     if problems:
         raise BuildProblems(problems)
-    plan = _steps(graph, outputs, feeds, file_info, names, separates, export)
+    plan = _steps(graph, outputs, feeds, file_info, names, separates, export, _Recipes(graph, feeds, file_info),
+                  alignments)
     plan.paid = paid
     plan.cache = cache
+    plan.alignments = alignments
     plan.separations = {node_id: separate.key for node_id, separate in separates.items()}
     return plan
 
@@ -614,6 +623,32 @@ def separation_key(graph: Graph, node_id: int) -> str | None:
         return None
 
 
+# Bump when a change to the alignment searches changes what they find, so that alignments saved before are searched
+# for again.
+ALIGNMENT_SEARCH = 1
+
+
+def alignment_key(recipes: _Recipes, source: tuple[int, int], reference: tuple[int, int], phat: bool,
+                  subsample: bool, mode: str | None) -> str | None:
+    """The key an alignment of the node output `source` to `reference` is saved under (see alignments.py): the
+    sha256 of everything that decides what the search finds. `phat`, `subsample` and `mode` are as for _align. None
+    if it can't be known (an Input file can't be read)."""
+    try:
+        recipe = {
+            "search": ALIGNMENT_SEARCH,
+            "source": recipes.recipe(*source),
+            "reference": recipes.recipe(*reference),
+            "rate": recipes.rate,
+            "whiten": phat,
+            "drift": mode,
+            "subsample": subsample if mode is None else None,  # (drift correction has no choice of precision)
+        }
+    except _Unknown:
+        return None
+    text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _check_separates(graph: Graph, needed: set[int], needed_ports: set[tuple[int, int]], feeds: dict,
                      file_info: dict, catalog, cache: SeparationCache | None, has_key: bool,
                      problems: list[str]) -> tuple[dict[int, SeparateNode], list[PaidJob]]:
@@ -704,7 +739,8 @@ def _largest_sendable(rate: int) -> int:
 
 
 def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
-           separates: dict[int, SeparateNode], export: formats.Export) -> Plan:
+           separates: dict[int, SeparateNode], export: formats.Export, recipes: "_Recipes",
+           alignments: AlignmentCache | None) -> Plan:
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible, then
     ordered so that separations start as early as they can (see _prioritised). Each Output's audio is prepared as a
     float file; once all are, their levels are checked, then each is written in the export format."""
@@ -726,17 +762,20 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
         return _describe(graph, node_id, output)
 
     def add_align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, node: Node,
-                  match: bool) -> None:
+                  index: int, match: bool) -> None:
+        """Align the audio on the node's input `index` (store key `source`) to that on its first (`reference`)."""
         phat = node.is_on("whiten")
         mode = node.choice("drift") if node.choice("alignment") == DRIFT else None
         subsample = node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden with drift correction)
+        found = alignment_key(recipes, feeds[(node.id, index)], feeds[(node.id, 0)], phat, subsample, mode)
         # Steps that can take over a minute on a song of a few minutes: the exhaustive drift search, and GCC-PHAT's
-        # sub-sample search over the whole file.
+        # sub-sample search over the whole file. Applying an alignment found before is quick.
         slow = mode == EXHAUSTIVE or (mode is None and phat and subsample)
-        notes = ((WARNING, strings.LOG_SLOW),) if slow else ()
+        known = found is not None and alignments is not None and alignments.get(found) is not None
+        notes = ((WARNING, strings.LOG_SLOW),) if slow and not known else ()
         steps.append(Step(strings.STEP_ALIGN.format(source=name, reference=reference_name),
                           _align(source, reference, key, name, reference_name, phat, subsample, match, mode,
-                                 quality),
+                                 quality, (node.id, index, found) if found else None),
                           uses=(source, reference), notes=notes, makes=(key,)))
 
     def add_match(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str) -> None:
@@ -827,7 +866,8 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
                 done.add(key)
                 reference_name = describe(*feeds[(node_id, 0)])
                 name = describe(*feeds[(node_id, index)])
-                add_align(source, reference, key, name, reference_name, node, match=node.choice("polarity") != KEEP)
+                add_align(source, reference, key, name, reference_name, node, index,
+                          match=node.choice("polarity") != KEEP)
             return key
         if node.type_key == "match":
             key = ("node", node_id, 0)
@@ -879,7 +919,7 @@ def _steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, name
             if node.is_on("align"):
                 # Subtracting an inverted copy would add it, so polarity is always matched.
                 aligned = ("aligned", node.id, index)
-                add_align(minus, source, aligned, minus_name, name, node, match=True)
+                add_align(minus, source, aligned, minus_name, name, node, index, match=True)
                 minus = aligned
             if node.is_on("match"):
                 matched = ("matched", node.id, index)
@@ -1131,14 +1171,22 @@ def _match(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
 
 
 def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str, phat: bool,
-           subsample: bool, match: bool, mode: str | None, quality: str | None):
+           subsample: bool, match: bool, mode: str | None, quality: str | None, saved: tuple | None = None):
     """Align source to reference. `mode` is the Drift mode choice, None without drift correction; a change of speed
-    is done by soxr at `quality`, or exactly for None (see SOXR_QUALITY)."""
+    is done by soxr at `quality`, or exactly for None (see SOXR_QUALITY).
+
+    `saved` is (node id, input, alignment key): an alignment the project has under that key is applied without
+    searching, and the one used is recorded for that node input (see alignments.py). None if it can't be known."""
     def action(ctx: Context) -> list:
         x, b = ctx.store[source], ctx.store[reference]
+        known = ctx.alignments.get(saved[2]) if saved and ctx.alignments else None
         unsure = False
+        sure = True
         try:
-            if mode is None:
+            if known:
+                speed, lag, sign, sure = known.speed, known.lag, known.sign, known.sure
+                unsure = sign != 0 and not sure
+            elif mode is None:
                 speed = 1.0
                 lag, sign = audio.find_offset(x, b, phat, ctx.cancelled, subsample)
             elif mode == EXHAUSTIVE and quality is None:
@@ -1148,7 +1196,7 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
             else:
                 speed, lag, sign, sure = fast_drift.find_speed_and_offset_fast(x, b, phat, ctx.cancelled)
                 unsure = sign != 0 and not sure
-            if mode == EXHAUSTIVE and quality is None:
+            if mode == EXHAUSTIVE and quality is None and not known:
                 pass  # drift.align made y
             elif speed == 1:
                 y = audio.shift(x, lag, ctx.cancelled)
@@ -1161,9 +1209,15 @@ def _align(source: tuple, reference: tuple, key: tuple, name: str, reference_nam
         except MemoryError:
             raise BuildError(strings.NO_MEMORY_ALIGN.format(source=name)) from None
         ctx.store[key] = y
+        if saved and ctx.alignments:
+            node_id, index, alignment_key = saved
+            ctx.alignments.use(node_id, index, alignment_key, Alignment(float(speed), float(lag), int(sign), sure))
+        lines = [(INFO, strings.LOG_ALIGN_SAVED.format(source=name, reference=reference_name))] if known else []
         if sign == 0:
-            return [(WARNING, strings.LOG_ALIGN_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
-        lines = [(WARNING, strings.LOG_DRIFT_UNSURE.format(source=name, reference=reference_name))] if unsure else []
+            lines.append((WARNING, strings.LOG_ALIGN_NOTHING_IN_COMMON.format(source=name, reference=reference_name)))
+            return lines
+        if unsure:
+            lines.append((WARNING, strings.LOG_DRIFT_UNSURE.format(source=name, reference=reference_name)))
         if speed != 1:
             text = strings.LOG_ALIGN_FASTER if speed > 1 else strings.LOG_ALIGN_SLOWER
             lines.append((INFO, text.format(source=name, reference=reference_name, ppm=abs(speed - 1) * 1e6)))
@@ -1421,7 +1475,8 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
         key = runner.wait_any(keys, tick=lambda: show(runner.activity(keys)))
         return next(index for index in awaited if steps[index].waits_for == key)
 
-    ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner, choose_gain=choose_gain)
+    ctx = Context(folder, stopped, plan.rate, cache=plan.cache, runner=runner, choose_gain=choose_gain,
+                  alignments=plan.alignments)
     try:
         for count in range(len(steps)):
             if runner:

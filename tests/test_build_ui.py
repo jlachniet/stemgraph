@@ -132,6 +132,42 @@ def test_cancelling_the_folder_prompt_builds_nothing(win, tmp_path, folders, bui
     assert builds == []
 
 
+def test_the_alignments_a_build_finds_are_saved_with_the_project(win, tmp_path, folders, monkeypatch):
+    class RunningDialog:  # builds at once, without a window
+        def __init__(self, parent, plan, folder, title, token=None) -> None:
+            self.plan, self.folder = plan, folder
+
+        def exec(self) -> int:
+            assert build.run(self.plan, self.folder, lambda *args: None, lambda *args: None, lambda: False)
+            return 0
+
+    monkeypatch.setattr(window, "ProgressDialog", RunningDialog)
+    rng = np.random.default_rng(1)
+    stem = rng.uniform(-0.5, 0.5, (4000, 2)).astype(np.float32)
+    soundfile.write(tmp_path / "stem.wav", stem, 44100, subtype="FLOAT")
+    soundfile.write(tmp_path / "mix.wav", np.concatenate((np.zeros((300, 2), np.float32), stem)), 44100,
+                    subtype="FLOAT")
+    g = Graph()
+    mix, source = (g.add_node("input", 0, y) for y in (0, 100))
+    g.set_value(mix.id, "file", str(tmp_path / "mix.wav"))
+    g.set_value(source.id, "file", str(tmp_path / "stem.wav"))
+    align = g.add_node("align", 250, 0)
+    g.connect(mix.id, 0, align.id, 0)
+    g.connect(source.id, 0, align.id, 1)
+    out = g.add_node("output", 500, 0)
+    g.connect(align.id, 0, out.id, 0)
+    win.view.set_graph(g, win.view.view_state())
+    folders(str(tmp_path))
+
+    win.build()
+    assert list(win.alignments.latest) == [(align.id, 1)] and win.alignments.dirty and win.isWindowModified()
+    path = str(tmp_path / "song.sgp")
+    assert win._save_to(path) and not win.alignments.dirty
+    found = dict(win.alignments.entries)
+    win._open_path(path)
+    assert win.alignments.entries == found and not win.is_modified()
+
+
 def test_existing_files_are_only_replaced_when_confirmed(win, tmp_path, folders, builds, monkeypatch):
     buildable(win, tmp_path)
     (tmp_path / "Vocals.flac").write_bytes(b"old")
