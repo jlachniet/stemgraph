@@ -1,4 +1,4 @@
-"""The kinds of node: their titles, ports and fields."""
+"""The kinds of node: their titles, descriptions, ports and fields."""
 
 from dataclasses import dataclass
 
@@ -9,6 +9,7 @@ from strings import node_text
 @dataclass(frozen=True)
 class NodeType:
     title: str
+    tip: str  # what the node does, shown when hovering over its title
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown), a key of
@@ -36,32 +37,40 @@ class NodeType:
 
 
 NODE_TYPES = {
-    "input": NodeType(node_text.NODE_INPUT, (), (node_text.PORT_AUDIO,), fields=("name", "file")),
+    "input": NodeType(node_text.NODE_INPUT, node_text.NODE_INPUT_TIP, (), (node_text.PORT_AUDIO,),
+                      fields=("name", "file")),
     "align": NodeType(
-        node_text.NODE_ALIGN, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
+        node_text.NODE_ALIGN, node_text.NODE_ALIGN_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
         fields=("alignment", "precision", "drift", "whiten", "polarity"), growing=True,
         per_input_output=node_text.PORT_AUDIO, empty_input_output=True, width=9,
     ),
     "split_mid_side": NodeType(
-        node_text.NODE_SPLIT_CENTER_SIDE, (node_text.PORT_AUDIO,), (node_text.PORT_CENTER, node_text.PORT_SIDE),
-        fields=("algorithm",),
+        node_text.NODE_SPLIT_CENTER_SIDE, node_text.NODE_SPLIT_CENTER_SIDE_TIP, (node_text.PORT_AUDIO,),
+        (node_text.PORT_CENTER, node_text.PORT_SIDE), fields=("algorithm",),
     ),
     "map_channels": NodeType(
-        node_text.NODE_MAP_CHANNELS, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("left", "right"),
+        node_text.NODE_MAP_CHANNELS, node_text.NODE_MAP_CHANNELS_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
+        fields=("left", "right"),
     ),
-    "invert": NodeType(node_text.NODE_INVERT, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("channels",)),
-    "mix": NodeType(node_text.NODE_MIX, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), growing=True),
+    "invert": NodeType(node_text.NODE_INVERT, node_text.NODE_INVERT_TIP, (node_text.PORT_AUDIO,),
+                       (node_text.PORT_AUDIO,), fields=("channels",)),
+    "mix": NodeType(node_text.NODE_MIX, node_text.NODE_MIX_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
+                    growing=True),
     "subtract": NodeType(
-        node_text.NODE_SUBTRACT, (node_text.PORT_AUDIO, node_text.PORT_MINUS), (node_text.PORT_AUDIO,),
-        fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
+        node_text.NODE_SUBTRACT, node_text.NODE_SUBTRACT_TIP, (node_text.PORT_AUDIO, node_text.PORT_MINUS),
+        (node_text.PORT_AUDIO,), fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
         per_input_output=node_text.PORT_SUBTRACTED, width=9,
     ),
-    "match": NodeType(node_text.NODE_MATCH, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (node_text.PORT_AUDIO,)),
-    "gain": NodeType(node_text.NODE_GAIN, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("gain",)),
-    "pan": NodeType(node_text.NODE_PAN, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("pan",)),
-    "output": NodeType(node_text.NODE_OUTPUT, (node_text.PORT_AUDIO,), (), fields=("name", "build")),
+    "match": NodeType(node_text.NODE_MATCH, node_text.NODE_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),
+                      (node_text.PORT_AUDIO,)),
+    "gain": NodeType(node_text.NODE_GAIN, node_text.NODE_GAIN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
+                     fields=("gain",)),
+    "pan": NodeType(node_text.NODE_PAN, node_text.NODE_PAN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
+                    fields=("pan",)),
+    "output": NodeType(node_text.NODE_OUTPUT, node_text.NODE_OUTPUT_TIP, (node_text.PORT_AUDIO,), (),
+                       fields=("name", "build")),
     "mvsep": NodeType(
-        node_text.NODE_MVSEP, (node_text.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
-        dynamic_outputs=True, width=13,
+        node_text.NODE_MVSEP, node_text.NODE_MVSEP_TIP, (node_text.PORT_AUDIO,), (),
+        fields=("model", "model_name", *SEPARATE_OPTIONS), dynamic_outputs=True, width=13,
     ),
 }

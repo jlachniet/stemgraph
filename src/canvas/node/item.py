@@ -3,7 +3,7 @@
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QGraphicsItem, QGraphicsProxyWidget, QWidget
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsProxyWidget, QGraphicsRectItem, QWidget
 
 from canvas.node.fields import CAPTION_GAP
 from canvas.node.separate import SeparateFields
@@ -65,7 +65,6 @@ class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
         self.suboptions: set[str] = set()  # the fields indented under the one that shows or hides them
         if node.type_key == "mvsep":
             self._add_separate_fields()
-            self.setToolTip(node_text.PAID_TIP)
         else:
             for name in node.type.fields:
                 if name in HIDDEN_FIELDS:
@@ -74,11 +73,21 @@ class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
                     self.suboptions.add(name)
                 self._add_field(name)
         self._place_fields()
+        self.title_tip = self._add_title_tip()
         self.inputs: list[PortItem] = []
         self.outputs: list[PortItem] = []
         self.output_labels: tuple[str, ...] = ()
         self.output_rows: list[int] = []  # the port row of each output
         self.set_ports(input_count, output_labels, output_rows)
+
+    def _add_title_tip(self) -> QGraphicsRectItem:
+        """An invisible item over the title bar that says what the node does when hovered over. It takes no clicks,
+        so they reach the node."""
+        tip = QGraphicsRectItem(0, 0, self.width, GRID, self)
+        tip.setPen(Qt.NoPen)
+        tip.setAcceptedMouseButtons(Qt.NoButton)
+        tip.setToolTip(self.node.type.tip)
+        return tip
 
     def _shown(self) -> tuple[str, ...]:
         """The fields shown, top to bottom."""

@@ -1,5 +1,5 @@
 import pytest
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtTest import QTest
 
 from canvas.node.fields import CheckField, ChoiceField
@@ -9,6 +9,24 @@ from document.node import Connection
 from document.node_types import NODE_TYPES
 from document.project import ViewState
 from theme import PORT, TARGET_PORT
+
+
+@pytest.mark.parametrize("key", NODE_TYPES)
+def test_hovering_over_a_nodes_title_says_what_it_does(view, key):
+    graph = Graph()
+    node = graph.add_node(key, 0, 0)
+    view.set_graph(graph, ViewState())
+    item = view.scene().node_items[node.id]
+    view.centerOn(item)
+
+    def hover(x: float, y: float) -> str:
+        """The tooltip of the topmost item at a point of the node that has one, as the scene shows it."""
+        return next((i.toolTip() for i in view.scene().items(item.mapToScene(QPointF(x, y))) if i.toolTip()), "")
+
+    assert NODE_TYPES[key].tip and hover(item.width / 2, GRID / 2) == NODE_TYPES[key].tip
+    assert hover(item.width / 2, item.rect.height() - 2) == ""  # only over the title
+    click(view, item.mapToScene(QPointF(item.width / 2, GRID / 2)))
+    assert item.isSelected()  # the title still takes clicks
 
 
 def test_unchecking_align_first_hides_the_alignment_settings_and_moves_the_ports_up(view):

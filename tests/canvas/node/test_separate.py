@@ -31,11 +31,9 @@ def settle(qapp) -> None:
     qapp.processEvents()  # fields act once their own signal has finished
 
 
-def test_separate_node_says_it_is_paid(view):
+def test_separate_node_starts_at_its_types_width(view):
     scene, node_id = separate_item(view)
-    item = scene.node_items[node_id]
-    assert item.toolTip() == node_text.PAID_TIP
-    assert item.width == NODE_TYPES["mvsep"].width * GRID
+    assert scene.node_items[node_id].width == NODE_TYPES["mvsep"].width * GRID
 
 
 def test_separate_node_while_mvsep_s_models_are_unknown(view):
