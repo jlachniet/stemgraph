@@ -64,7 +64,7 @@ MVSEP_OPTION_REMOVED = 'MVSEP no longer offers the {option} chosen for "{model}"
 MVSEP_NO_CATALOG = ("MVSEP's list of models couldn't be loaded, so {source} can't be processed with "
                     '"{model}". Check your internet connection.')
 MVSEP_OUTPUT_GONE = '"{model}" no longer makes the {output} output connected to it.'
-MVSEP_NO_KEY = "Using MVSEP needs your MVSEP API key. Enter it in File › Settings."
+MVSEP_NO_KEY = "Using MVSEP needs your MVSEP API key. Enter it in File › Preferences."
 MVSEP_TOO_LONG = "{source} is longer than MVSEP's limit of {minutes} minutes a file."
 MVSEP_TOO_BIG = "{source} would be larger than MVSEP's limit of {size} MB a file, as a 32-bit WAV."
 REPLACE_ONE = "This file already exists in the export folder:\n\n{files}\n\nReplace it?"

@@ -1,4 +1,4 @@
-"""For SettingsPanel: the saved MVSEP results, their size limit, and moving them to the Recycle Bin."""
+"""For SettingsPanel: the MVSEP cache, its size limit, and moving results to the Recycle Bin."""
 
 import os
 
@@ -21,17 +21,17 @@ from ui.panels.project_settings import CONTENT_WIDTH, SETTINGS_INDENT
 
 
 def cache_limit_choices() -> tuple:
-    """The size limits of saved MVSEP results, as choice_field takes them: the default stored as ""."""
+    """The size limits of the MVSEP cache, as choice_field takes them: the default stored as ""."""
     def label(limit: int) -> str:
         return settings_text.CACHE_LIMIT_CHOICE.format(size=limit // GB) if limit else settings_text.CACHE_NO_LIMIT
     return tuple(("" if limit == DEFAULT_LIMIT else str(limit), label(limit), "") for limit in LIMITS)
 
 
 class CacheSettings:
-    """For SettingsPanel: the saved MVSEP results, their size limit, and moving them to the Recycle Bin."""
+    """For SettingsPanel: the MVSEP cache, its size limit, and moving results to the Recycle Bin."""
 
     def _add_cache_section(self) -> None:
-        """The saved MVSEP results: their size limit, what they take, and buttons to open or clear them."""
+        """The MVSEP cache: its size limit, and buttons to open or clear it."""
         self._add_full_width(QLabel(settings_text.CACHE_SETTINGS_HEADING), indent=0)
         self._add_gap(8)
         limit = cache_limit()
@@ -52,11 +52,6 @@ class CacheSettings:
         self._add_full_width(cache_help)
         fit_height(cache_help, CONTENT_WIDTH - SETTINGS_INDENT)
         self._add_gap(8)
-        self.usage = muted_label(settings_text.CACHE_USAGE_COUNTING)
-        self.usage.setWordWrap(True)
-        self.usage.setFixedWidth(CONTENT_WIDTH - SETTINGS_INDENT)
-        self._add_full_width(self.usage)
-        self._add_gap(8)
         cache_buttons = QHBoxLayout()
         cache_buttons.setContentsMargins(SETTINGS_INDENT, 0, 0, 0)
         self.open_folder_button = self._button(settings_text.CACHE_OPEN_FOLDER, self.open_cache_folder)
@@ -68,10 +63,10 @@ class CacheSettings:
         self.grid.addLayout(cache_buttons, self.row, 0, 1, 2)
         self.row += 1
 
-    # Saved MVSEP results.
+    # The MVSEP cache.
 
     def _count(self) -> None:
-        """Count what the store holds, in the background, and show it."""
+        """Count what the store holds, in the background, for Clear to say what it would move."""
         self.clear_button.setEnabled(False)
         task = Task(self.store.usage)
         task.finished.connect(self._counted)
@@ -81,22 +76,7 @@ class CacheSettings:
         if error is not None:
             return
         self.counted = usage
-        if not usage.count:
-            text = settings_text.CACHE_USAGE_NONE
-        else:
-            template = settings_text.CACHE_USAGE_ONE if usage.count == 1 else settings_text.CACHE_USAGE
-            text = template.format(count=usage.count, size=gigabytes(usage.size))
-            if usage.credits:
-                text += settings_text.CACHE_USAGE_CREDITS.format(credits=usage.credits)
-        self._show_usage(text)
         self.clear_button.setEnabled(usage.count > 0)
-
-    def _show_usage(self, text: str) -> None:
-        self.usage.setText(text)
-        self.usage.setFixedHeight(self.usage.heightForWidth(self.usage.width()))
-        if self.isVisible():
-            self.setFixedSize(self.width(), self.sizeHint().height())
-            self.place()
 
     def _limit_chosen(self, index: int) -> None:
         """Apply a new size limit, after asking, if it moves saved results to the Recycle Bin."""

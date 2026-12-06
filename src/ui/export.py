@@ -29,7 +29,7 @@ from theme import FIELD_STYLE, MENU_HEADING
 from ui.output_list import OutputList
 
 MARGIN = 16
-CAPTION_GAP = 16  # between a caption and its field, as in Settings
+CAPTION_GAP = 16  # between a caption and its field, as in Preferences
 FOLDER_GAP = 8  # between the folder's caption, its box and Browse
 BROWSE_PAD = 8  # either side of Browse's text: narrower than a standard button, leaving the folder more room
 SECTION_GAP = MARGIN  # between the folder, the Outputs and the format

@@ -47,6 +47,12 @@ def key_panel(win, account):
     return win.panel
 
 
+def test_preferences_come_before_project_settings_in_the_file_menu(win):
+    items = [(a.text(), a.shortcut().toString()) for a in win.menuBar().actions()[0].menu().actions()]
+    at = items.index((canvas_text.MENU_SETTINGS, "Ctrl+,"))
+    assert items[at + 1] == (canvas_text.MENU_PROJECT_SETTINGS, "Ctrl+Alt+,")
+
+
 def test_settings_panel_without_a_key(key_panel):
     assert isinstance(key_panel, SettingsPanel)
     assert focused() is key_panel.fields["rate"]
@@ -61,8 +67,8 @@ def test_settings_panel_tab_order(key_panel):
         press(Qt.Key_Tab)
         order.append(focused())
     # (Clear… is off: there's nothing to clear.)
-    assert order == [key_panel.fields["resampling"], key_panel.limit_field, key_panel.open_folder_button,
-                     key_panel.key_field, key_panel.help]
+    assert order == [key_panel.fields["resampling"], key_panel.key_field, key_panel.help, key_panel.limit_field,
+                     key_panel.open_folder_button]
 
 
 def test_settings_choose_what_new_projects_start_with(key_panel, win):
@@ -122,15 +128,14 @@ def answers(monkeypatch):
     return given
 
 
-def counted(panel) -> str:
+def counted(panel):
     wait_until(lambda: panel.counted is not None)
-    return panel.usage.text()
+    return panel.counted
 
 
-def test_settings_show_what_the_saved_mvsep_results_take(results, key_panel):
-    assert counted(key_panel) == (settings_text.CACHE_USAGE.format(count=2, size="0.0")
-                                  + settings_text.CACHE_USAGE_CREDITS.format(credits=20))
-    assert key_panel.clear_button.isEnabled()
+def test_clear_is_on_once_the_cached_results_are_counted(results, key_panel):
+    usage = counted(key_panel)
+    assert usage.count == 2 and usage.credits == 20 and key_panel.clear_button.isEnabled()
 
 
 def test_lowering_the_size_limit_asks_before_moving_results_to_the_recycle_bin(results, key_panel, answers):
@@ -157,7 +162,7 @@ def test_clearing_asks_before_moving_every_result_to_the_recycle_bin(results, ke
     assert answers["asked"][1] == (settings_text.CACHE_CLEAR_CONFIRM.format(count=2, size="0.0")
                                    + settings_text.CACHE_CLEAR_CONFIRM_CREDITS.format(credits=20))
     assert sorted(results) == ["a" * 64, "b" * 64]
-    wait_until(lambda: key_panel.usage.text() == settings_text.CACHE_USAGE_NONE)
+    wait_until(lambda: key_panel.counted.count == 0 and not key_panel.clear_button.isEnabled())
 
 
 def test_results_the_recycle_bin_wont_take_are_reported(results, key_panel, answers, errors):

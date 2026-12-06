@@ -3,7 +3,7 @@
 MVSEP_UNREACHABLE = "Couldn't connect to MVSEP. Check your internet connection."
 MVSEP_UNAVAILABLE = "MVSEP is unavailable at the moment (error {status}). Try again later."
 MVSEP_BAD_REPLY = "MVSEP sent a reply stemgraph doesn't understand."
-MVSEP_BAD_KEY = "MVSEP didn't accept your API key. Get your current key at {url} and enter it in Settings."
+MVSEP_BAD_KEY = "MVSEP didn't accept your API key. Get your current key at {url} and enter it in Preferences."
 MVSEP_REFUSED = "MVSEP refused: {reason}"
 MVSEP_MAYBE_CHARGED = ("The connection to MVSEP was lost after the audio was sent, so it may have started processing "
                        "it and charged for it. Check your history at mvsep.com.")
@@ -26,7 +26,7 @@ PAID_AT_MOST_NOTE = ('Aligning can make audio longer, by as much as only the bui
                      "it can cost. MVSEP charges for the length the audio turns out to be.")
 PAID_UPLOAD = "Your audio will be uploaded to MVSEP."
 PAID_EVICTED = ("{source} was processed this way before, but the result was moved to the Recycle Bin on {date} to "
-                "stay within the size limit in Settings. Restore it from there to use it again for free.")
+                "stay within the size limit in Preferences. Restore it from there to use it again for free.")
 PAID_CHECKING = "Checking your MVSEP account…"
 PAID_BALANCE = "Your MVSEP balance: {credits} credits."
 PAID_PREMIUM_OFF = ("Premium is off in your MVSEP account, so MVSEP wouldn't use your credits and would send 16-bit "

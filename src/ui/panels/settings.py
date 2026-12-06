@@ -1,4 +1,4 @@
-"""The Settings panel: what new projects start with, the MVSEP API key and the saved results."""
+"""The Settings panel: what new projects start with, the MVSEP API key and the MVSEP cache."""
 
 import html
 
@@ -18,11 +18,11 @@ from ui.panels.project_settings import CONTENT_WIDTH, SETTINGS_INDENT, SETTINGS_
 
 class SettingsPanel(CacheSettings, Panel):
     """Settings that aren't the open project's, in sections, each a heading with its items indented below: the
-    project-wide settings new projects start with (kept in the settings file, see preferences.new_project_setting), the
-    saved MVSEP results (see mvsep/store), and MVSEP's, the API key, kept in the system's password store (see
-    mvsep/api/credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance. A new
-    project's settings and the size limit apply as soon as they're chosen; the key has its own Save, so its section
-    is last, next to the buttons."""
+    project-wide settings new projects start with (kept in the settings file, see preferences.new_project_setting),
+    the MVSEP API key, kept in the system's password store (see mvsep/api/credentials.py), and the cache of MVSEP
+    results (see mvsep/store). Saving a key checks it with MVSEP first, and shows the account's balance. A new
+    project's settings and the size limit apply as soon as they're chosen; the key has its own Save, below the
+    sections."""
 
     def __init__(self, window) -> None:
         super().__init__(window)
@@ -39,9 +39,9 @@ class SettingsPanel(CacheSettings, Panel):
         self.store = window.store
         self._add_new_project_section()
         self._add_gap(24)
-        self._add_cache_section()
-        self._add_gap(24)
         self._add_key_section()
+        self._add_gap(24)
+        self._add_cache_section()
         layout.addLayout(self.grid)
         layout.addSpacing(24)
         layout.addLayout(self._buttons())
@@ -197,8 +197,8 @@ class SettingsPanel(CacheSettings, Panel):
         self._show_status(settings_text.API_KEY_REMOVED)
 
     def tab_order(self) -> list[QWidget]:
-        return [*self.fields.values(), self.limit_field, self.open_folder_button, self.clear_button, self.key_field,
-                self.help, self.remove_button, self.save_button, self.close_button]
+        return [*self.fields.values(), self.key_field, self.help, self.limit_field, self.open_folder_button,
+                self.clear_button, self.remove_button, self.save_button, self.close_button]
 
     def open(self) -> None:
         super().open()

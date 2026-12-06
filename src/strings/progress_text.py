@@ -111,13 +111,13 @@ LOG_CHARGED = "MVSEP charged {credits} credits for {source}."
 LOG_CHARGED_ONE = "MVSEP charged 1 credit for {source}."
 LOG_NOT_FINITE = "The {stem} output MVSEP sent for {source} had samples that weren't numbers, which are now silent."
 LOG_EVICTED = ("Moved {count} saved MVSEP results used longest ago ({size} GB) to the Recycle Bin, to stay within the "
-               "{limit} GB limit in Settings.")
+               "{limit} GB limit in Preferences.")
 LOG_EVICTED_ONE = ("Moved the saved MVSEP result used longest ago ({size} GB) to the Recycle Bin, to stay within the "
-                   "{limit} GB limit in Settings.")
+                   "{limit} GB limit in Preferences.")
 LOG_EVICT_FAILED = ("{count} saved MVSEP results couldn't be moved to the Recycle Bin to stay within the limit in "
-                    "Settings, so they're still saved. The Recycle Bin may be turned off or too small for them.")
-LOG_LOW_DISK = ("Your drive has only {free} GB free. Saved MVSEP results take {size} GB of it; you can lower their "
-                "size limit in Settings.")
+                    "Preferences, so they're still saved. The Recycle Bin may be turned off or too small for them.")
+LOG_LOW_DISK = ("Your drive has only {free} GB free. The MVSEP cache takes {size} GB of it; you can lower its "
+                "size limit in Preferences.")
 LOG_MVSEP_LEFT_RUNNING = ("MVSEP is still processing {source}. The next build will use its result, at no further "
                           "cost.")
 LOG_CANCELLED = "Cancelled. No files were written."

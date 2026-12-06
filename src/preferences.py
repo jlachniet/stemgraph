@@ -35,7 +35,7 @@ def set_new_project_setting(name: str, value: str) -> None:
 
 
 def cache_limit() -> int:
-    """The size limit of the saved MVSEP results, chosen in Settings (see store.LIMITS): 0 for none."""
+    """The size limit of the saved MVSEP results, chosen in Preferences (see store.LIMITS): 0 for none."""
     value = app_settings().value(CACHE_LIMIT_KEY, "")
     try:
         limit = int(value)
@@ -52,7 +52,7 @@ def set_cache_limit(limit: int) -> None:
 
 
 def new_graph() -> Graph:
-    """An empty project, with the project-wide settings chosen for new projects in Settings."""
+    """An empty project, with the project-wide settings chosen for new projects in Preferences."""
     graph = Graph()
     for name in SETTINGS:
         if value := new_project_setting(name):
