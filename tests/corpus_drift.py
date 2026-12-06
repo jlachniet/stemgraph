@@ -23,9 +23,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-import audio  # noqa: E402
-import drift  # noqa: E402
-import fast_drift  # noqa: E402
+from alignment.drift import drift, geometry
+from alignment.fast_drift import fast_drift, windows
+from dsp import audio
 
 CORPUS = Path(__file__).resolve().parent / "corpus" / "stemgraph-test-corpus"
 TOLERANCE = 0.01  # radians at the input's RMS frequency: null-grade, −40 dB
@@ -38,13 +38,13 @@ STILL = 0.05  # frames of drift over a stem below which its own alignment counts
 
 def mapping(frames: int, speed: float, lag: float):
     """Where frame k of a file of `frames` frames lands under (speed, lag) about drift_geometry's pivot."""
-    pivot, _, _ = drift.drift_geometry(frames)
+    pivot, _, _ = geometry.drift_geometry(frames)
     return lambda k: pivot + lag + (k - pivot) / speed
 
 
 def content(x: np.ndarray) -> tuple[int, int]:
     """The first and last frame of x's loud enough windows, as fast_drift counts them."""
-    active = fast_drift._active(fast_drift._energies(x, CONTENT_WINDOW))
+    active = windows.active_windows(windows.energies(x, CONTENT_WINDOW))
     if not len(active):
         return 0, len(x) - 1
     return int(active[0]) * CONTENT_WINDOW, min(int(active[-1] + 1) * CONTENT_WINDOW, len(x)) - 1
@@ -57,7 +57,7 @@ def still(speed: float, frames: int) -> bool:
 
 def run(x, b, phat):
     start = time.perf_counter()
-    *result, reason = fast_drift._estimate(x, b, phat, None)
+    *result, reason = fast_drift.estimate(x, b, phat, None)
     return result, time.perf_counter() - start, reason
 
 
@@ -126,7 +126,7 @@ def main() -> None:
         for kind, name, s, base_result in cases:
             (base_speed, base_lag, base_sign, base_sure), base_time, base_reason = base_result
             base = mapping(len(s), base_speed, base_lag)
-            omega = fast_drift._rms_frequency(s)
+            omega = fast_drift.rms_frequency(s)
             record = {"song": song["folder"], "kind": kind, "name": name, "rate": rate, "frames": len(s),
                       "base": [base_speed, base_lag, base_sign, base_sure, base_time]}
             if base_sign == 0:

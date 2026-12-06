@@ -1,0 +1,64 @@
+"""The kinds of node: their titles, ports and fields."""
+
+from dataclasses import dataclass
+
+from document.field_values import SEPARATE_OPTIONS
+from strings import node_text
+
+
+@dataclass(frozen=True)
+class NodeType:
+    title: str
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+    # Editable values shown in the node: "name" (text), "file" (path), a key of CHOICES (a dropdown), a key of
+    # TOGGLES (a checkbox), or a key of LEVELS or PANS (a slider with a number box).
+    fields: tuple[str, ...] = ()
+    # Whether the last of `inputs` grows: one per connection, then an empty one below them for adding more. The
+    # inputs before it are fixed.
+    growing: bool = False
+    # The label of the output each connected growing input gets, on the input's row, after the fixed `outputs`.
+    per_input_output: str | None = None
+    # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
+    # `outputs` is then empty.
+    dynamic_outputs: bool = False
+    # In grid cells. A node with suboptions is one wider, to make room for their indent; an MVSEP node grows to fit
+    # its model, from this (see separate_fields.SEPARATE_MAX_WIDTH and docs/design.md).
+    width: int = 8
+
+    @property
+    def fixed_inputs(self) -> int:
+        """How many inputs come before the growing one: all of them if none grows."""
+        return len(self.inputs) - 1 if self.growing else len(self.inputs)
+
+
+NODE_TYPES = {
+    "input": NodeType(node_text.NODE_INPUT, (), (node_text.PORT_AUDIO,), fields=("name", "file")),
+    "align": NodeType(
+        node_text.NODE_ALIGN, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
+        fields=("alignment", "precision", "drift", "whiten", "polarity"), growing=True,
+        per_input_output=node_text.PORT_AUDIO, width=9,
+    ),
+    "split_mid_side": NodeType(
+        node_text.NODE_SPLIT_CENTER_SIDE, (node_text.PORT_AUDIO,), (node_text.PORT_CENTER, node_text.PORT_SIDE),
+        fields=("algorithm",),
+    ),
+    "map_channels": NodeType(
+        node_text.NODE_MAP_CHANNELS, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("left", "right"),
+    ),
+    "invert": NodeType(node_text.NODE_INVERT, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("channels",)),
+    "mix": NodeType(node_text.NODE_MIX, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), growing=True),
+    "subtract": NodeType(
+        node_text.NODE_SUBTRACT, (node_text.PORT_AUDIO, node_text.PORT_MINUS), (node_text.PORT_AUDIO,),
+        fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
+        per_input_output=node_text.PORT_SUBTRACTED, width=9,
+    ),
+    "match": NodeType(node_text.NODE_MATCH, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (node_text.PORT_AUDIO,)),
+    "gain": NodeType(node_text.NODE_GAIN, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("gain",)),
+    "pan": NodeType(node_text.NODE_PAN, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,), fields=("pan",)),
+    "output": NodeType(node_text.NODE_OUTPUT, (node_text.PORT_AUDIO,), (), fields=("name", "build")),
+    "mvsep": NodeType(
+        node_text.NODE_MVSEP, (node_text.PORT_AUDIO,), (), fields=("model", "model_name", *SEPARATE_OPTIONS),
+        dynamic_outputs=True, width=13,
+    ),
+}

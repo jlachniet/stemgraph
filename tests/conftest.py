@@ -29,8 +29,8 @@ def isolated_settings(tmp_path):
 def isolated_data(tmp_path, monkeypatch):
     """Give every test its own per-user data folder, so separations and alignments one test keeps never reach
     another."""
-    import catalog
-    import window
+    from separation.mvsep import catalog
+    from ui.window import window
     folder = str(tmp_path / "data")
     monkeypatch.setattr(catalog, "data_folder", lambda: folder)
     monkeypatch.setattr(window, "data_folder", lambda: folder)
@@ -70,7 +70,7 @@ def memory_keyring():
 @pytest.fixture(autouse=True)
 def fresh_catalog():
     """Every test starts with MVSEP's models unknown, as before the first fetch; none is fetched."""
-    import catalog
+    from separation.mvsep import catalog
     catalog._catalog = None
     yield
     catalog._catalog = None
@@ -82,7 +82,7 @@ def models(qapp):
     import json
     from pathlib import Path
 
-    import catalog
+    from separation.mvsep import catalog
     data = json.loads((Path(__file__).parent / "fixtures" / "mvsep_algorithms.json").read_text(encoding="utf-8"))
     catalog.catalog().set_data(data)
     return catalog.catalog()

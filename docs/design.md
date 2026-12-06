@@ -8,7 +8,7 @@ Icons come from [Radix Icons](https://github.com/radix-ui/icons). SVGs are copie
 ## Nodes
 
 Every node type belongs to a category, shown as a 2px strip of its colour along the top of the title bar
-(`NODE_CATEGORIES` and `CATEGORY_COLORS` in `editor.py`). Give a new node type one of these. If none fits, you
+(`NODE_CATEGORIES` and `CATEGORY_COLORS` in `theme.py`). Give a new node type one of these. If none fits, you
 may propose a new category with its own colour, distinct from the others, but ask the user before adding it.
 
 | Category | Nodes | Colour |

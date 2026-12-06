@@ -5,9 +5,9 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QIcon, QWindow
 from PySide6.QtWidgets import QApplication
 
-from catalog import catalog
-from editor import MENU_STYLE
-from window import MainWindow
+from separation.mvsep.catalog import catalog
+from theme import MENU_STYLE
+from ui.window.window import MainWindow
 
 LOGO = Path(__file__).parent.parent / "assets" / "logo.svg"
 
@@ -41,19 +41,24 @@ class MenuWindowStyle(QObject):
         return False
 
 
-app = QApplication(sys.argv)
-app.setWindowIcon(QIcon(str(LOGO)))
-app.setStyleSheet(MENU_STYLE)
-# Qt animates an opening dropdown with a picture of its list taken before ChoiceField.showPopup has scrolled it to
-# the top or shortened it, so the list would jump when the animation ends. Open it as it will look instead.
-app.setEffectEnabled(Qt.UI_AnimateCombo, False)
-if sys.platform == "win32":
-    menu_window_style = MenuWindowStyle()
-    app.installEventFilter(menu_window_style)
-catalog().load_saved()  # MVSEP's models as last fetched, for MVSEP nodes, until a fresh list arrives
-catalog().refresh()
-window = MainWindow()
-window.resize(1200, 800)
-window.show()
-window.show_start()
-sys.exit(app.exec())
+def main() -> int:
+    app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(LOGO)))
+    app.setStyleSheet(MENU_STYLE)
+    # Qt animates an opening dropdown with a picture of its list taken before ChoiceField.showPopup has scrolled it to
+    # the top or shortened it, so the list would jump when the animation ends. Open it as it will look instead.
+    app.setEffectEnabled(Qt.UI_AnimateCombo, False)
+    if sys.platform == "win32":
+        menu_window_style = MenuWindowStyle()
+        app.installEventFilter(menu_window_style)
+    catalog().load_saved()  # MVSEP's models as last fetched, for MVSEP nodes, until a fresh list arrives
+    catalog().refresh()
+    window = MainWindow()
+    window.resize(1200, 800)
+    window.show()
+    window.show_start()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

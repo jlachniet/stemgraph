@@ -4,8 +4,16 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-src = ["src", "tests"]
+src = ["src", "tests", "tests/*", "tests/*/*"]
 
 [tool.ruff.lint]
 # pycodestyle errors/warnings, pyflakes, import sorting, bugbear, pyupgrade
 select = ["E", "W", "F", "I", "B", "UP"]
+
+# pylint only enforces the file length limit in AGENTS.md; ruff does everything else.
+[tool.pylint.main]
+disable = ["all"]
+enable = ["too-many-lines"]
+
+[tool.pylint.format]
+max-module-lines = 250
