@@ -19,6 +19,9 @@ class NodeType:
     growing: bool = False
     # The label of the output each connected growing input gets, on the input's row, after the fixed `outputs`.
     per_input_output: str | None = None
+    # Whether the empty growing input has its per-input output too, so the node always has an output. A wire from it
+    # stays on that output when the input is connected.
+    empty_input_output: bool = False
     # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
     # `outputs` is then empty.
     dynamic_outputs: bool = False
@@ -37,7 +40,7 @@ NODE_TYPES = {
     "align": NodeType(
         node_text.NODE_ALIGN, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
         fields=("alignment", "precision", "drift", "whiten", "polarity"), growing=True,
-        per_input_output=node_text.PORT_AUDIO, width=9,
+        per_input_output=node_text.PORT_AUDIO, empty_input_output=True, width=9,
     ),
     "split_mid_side": NodeType(
         node_text.NODE_SPLIT_CENTER_SIDE, (node_text.PORT_AUDIO,), (node_text.PORT_CENTER, node_text.PORT_SIDE),

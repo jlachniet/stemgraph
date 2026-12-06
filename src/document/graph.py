@@ -95,6 +95,7 @@ class Graph(GrowingInputs, Fragments):
         if len(set(keys)) != len(keys) or not all(OUTPUT_KEY.fullmatch(key) for key in keys):
             raise ValueError("invalid output keys")
         old_keys = [key for key, _ in node.outputs]
+        empty = self._empty_inputs()
         wires = [c for c in self.connections if c.src == node_id]
         self.connections -= set(wires)
         removed_from = set()
@@ -106,14 +107,15 @@ class Graph(GrowingInputs, Fragments):
                 removed_from.add(c.dst)
         node.outputs = outputs
         for dst in removed_from:
-            self._close_gaps(dst)
+            self._close_gaps(dst, empty)
 
     def remove_node(self, node_id: int) -> None:
+        empty = self._empty_inputs()
         del self.nodes[node_id]
         fed = {c.dst for c in self.connections if c.src == node_id}
         self.connections = {c for c in self.connections if node_id not in (c.src, c.dst)}
         for dst in fed:
-            self._close_gaps(dst)
+            self._close_gaps(dst, empty)
 
     def can_connect(self, src: int, src_output: int, dst: int, dst_input: int) -> bool:
         """Whether `connect` would allow this connection: both ports exist and it wouldn't make a loop."""
@@ -156,8 +158,9 @@ class Graph(GrowingInputs, Fragments):
 
     def disconnect(self, connection: Connection) -> None:
         if connection in self.connections:
+            empty = self._empty_inputs()
             self.connections.discard(connection)
-            self._close_gaps(connection.dst)
+            self._close_gaps(connection.dst, empty)
 
     def state(self) -> tuple:
         """Everything about the graph that saving would record, as a hashable value. Blank values are left out, so

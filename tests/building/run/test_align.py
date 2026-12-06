@@ -99,9 +99,21 @@ def test_unconnected_align_inputs_are_named(tmp_path):
     g = Graph()
     add_output(g, "Out", add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav")), None))
     assert problems(g) == ["The reference input of Align has nothing connected to it."]
-    g = Graph()  # an Align without audio has no output to connect
+    g = Graph()  # an Align without audio still has an output, beside its empty input
     add_output(g, "Out", add_align(g, None, None))
-    assert problems(g) == ['Output "Out" has nothing connected to it.']
+    assert problems(g) == ["The reference input of Align has nothing connected to it.",
+                           "The audio input of Align has nothing connected to it."]
+
+
+def test_the_output_beside_an_aligns_empty_input_needs_audio(tmp_path):
+    g = Graph()
+    song = add_input(g, "Song", tone(tmp_path / "song.wav"))
+    node = add_align(g, add_input(g, "Vocals", tone(tmp_path / "vocals.wav")), song)
+    add_output(g, "", node)
+    out = g.add_node("output", 500, 0).id
+    g.connect(node, 1, out, 0)
+    assert list(names.output_names(g).values()) == ["Vocals aligned", "Align aligned"]
+    assert problems(g) == ["The audio input of Align has nothing connected to it."]
 
 
 def test_align_aligns_each_audio_input_to_the_reference_on_its_own_output(tmp_path):

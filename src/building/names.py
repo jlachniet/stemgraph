@@ -56,11 +56,12 @@ def _source_name(graph: Graph, feeds: dict, node_id: int, output: int) -> str:
     if node.type_key == "input":
         return input_name(node)
     sources = []
+    per_input = graph.output_input(node_id, output) is not None
     for index in _output_inputs(graph, node_id, output):
         source = feeds.get((node_id, index))
         if source:
             sources.append(_source_name(graph, feeds, *source))
-        elif index < node.type.fixed_inputs:  # a growing node's empty input isn't a source
+        elif index < node.type.fixed_inputs or per_input:  # a growing node's empty input isn't a source of the rest
             sources.append(node.type.title)
     return _derived_name(graph, node, output, sources)
 

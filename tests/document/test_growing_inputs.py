@@ -46,15 +46,39 @@ def test_copying_a_mix_without_some_sources_closes_its_gaps():
 
 def test_align_grows_audio_inputs_each_with_an_output_beside_it():
     graph, (ref, a, b, align) = make("input", "input", "input", "align")
-    assert graph.input_count(align) == 2 and graph.output_labels(align) == ()  # reference and an empty audio
+    assert graph.input_count(align) == 2 and graph.output_labels(align) == ("audio",)  # beside the empty audio
     graph.connect(ref, 0, align, 0)
-    assert graph.input_count(align) == 2 and graph.output_labels(align) == ()  # the reference has no output
+    assert graph.input_count(align) == 2 and graph.output_labels(align) == ("audio",)  # the reference has no output
     assert graph.add_source(a, 0, align) == Connection(a, 0, align, 1)
     assert graph.add_source(b, 0, align) == Connection(b, 0, align, 2)
-    assert graph.input_count(align) == 4 and graph.output_labels(align) == ("audio", "audio")
-    assert [graph.output_row(align, i) for i in range(2)] == [1, 2]  # beside its input
-    assert [graph.output_input(align, i) for i in range(2)] == [1, 2]
+    assert graph.input_count(align) == 4 and graph.output_labels(align) == ("audio", "audio", "audio")
+    assert [graph.output_row(align, i) for i in range(3)] == [1, 2, 3]  # beside its input
+    assert [graph.output_input(align, i) for i in range(3)] == [1, 2, 3]
     assert graph.connect(a, 0, align, 4) is None  # only the empty input below the connected ones exists
+
+
+def test_a_wire_from_an_aligns_empty_input_stays_with_it_until_it_is_connected():
+    graph, (ref, a, b, align, out) = make("input", "input", "input", "align", "output")
+    graph.connect(ref, 0, align, 0)
+    graph.connect(a, 0, align, 1)
+    graph.connect(align, 1, out, 0)  # beside the empty input
+    graph.disconnect(Connection(a, 0, align, 1))
+    assert graph.sources(out) == [Connection(align, 0, out, 0)]  # moved up with the empty input
+    graph.connect(b, 0, align, 1)
+    assert graph.sources(out) == [Connection(align, 0, out, 0)]  # now b, aligned
+    assert graph.output_labels(align) == ("audio", "audio")
+
+
+def test_a_wire_from_an_aligns_empty_input_follows_it_when_several_inputs_go_at_once():
+    graph, (ref, a, b, align, out) = make("input", "input", "input", "align", "output")
+    graph.connect(ref, 0, align, 0)
+    graph.connect(a, 0, align, 1)
+    graph.connect(b, 0, align, 2)
+    graph.connect(a, 0, align, 3)
+    graph.connect(align, 3, out, 0)
+    graph.remove_node(a)
+    assert graph.sources(align) == [Connection(ref, 0, align, 0), Connection(b, 0, align, 1)]
+    assert graph.sources(out) == [Connection(align, 1, out, 0)]
 
 
 def test_subtract_grows_minus_inputs_each_with_a_subtracted_output_beside_it():
@@ -94,7 +118,7 @@ def test_a_removed_output_closes_the_gap_it_leaves_downstream():
     graph.connect(b, 0, mix, 0)
     graph.connect(second, 0, mix, 1)
     graph.remove_node(a)  # takes first's output, so second's audio, so second's output
-    assert graph.output_labels(first) == () and graph.output_labels(second) == ()
+    assert graph.output_labels(first) == ("audio",) and graph.output_labels(second) == ("audio",)  # the empty ones'
     assert graph.sources(mix) == [Connection(b, 0, mix, 0)] and graph.input_count(mix) == 2
 
 
