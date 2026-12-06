@@ -2,7 +2,7 @@
 
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsProxyWidget, QWidget
 
 from canvas.node.fields import CAPTION_GAP
@@ -19,7 +19,7 @@ from theme import (
     NODE_BORDER,
     NODE_CATEGORIES,
     NODE_TITLE,
-    PAID,
+    PAID_TAG,
     PLACEHOLDER_TEXT,
     PORT,
     SELECTED,
@@ -27,6 +27,7 @@ from theme import (
 )
 
 CATEGORY_STRIP = 2  # px tall
+TITLE_TEXT_DROP = CATEGORY_STRIP / 2
 OUTLINE_WIDTH = 2  # a node's border, half of it inside the node
 FIELD_CAPTIONS = {
     "name": node_text.NAME_CAPTION,
@@ -165,11 +166,17 @@ class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
             self._paint_outline(painter, outline)
             self._paint_strip(painter, OUTLINE_WIDTH / 2)
 
+        title_text = title.translated(0, TITLE_TEXT_DROP)  # centred below the category strip, not in the whole bar
         painter.setPen(TEXT)
-        painter.drawText(title.adjusted(8, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, self.node.type.title)
+        painter.save()
+        title_font = painter.font()
+        title_font.setWeight(QFont.Bold)
+        painter.setFont(title_font)
+        painter.drawText(title_text.adjusted(8, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, self.node.type.title)
+        painter.restore()
         if self.node.type_key == "mvsep":  # running it costs money
-            painter.setPen(PAID)
-            painter.drawText(title.adjusted(0, 0, -8, 0), Qt.AlignRight | Qt.AlignVCenter, node_text.PAID_TAG)
+            painter.setPen(PAID_TAG)
+            painter.drawText(title_text.adjusted(0, 0, -8, 0), Qt.AlignRight | Qt.AlignVCenter, node_text.PAID_TAG)
             painter.setPen(TEXT)
         metrics = painter.fontMetrics()
         for row, name in enumerate(self._shown(), start=1):

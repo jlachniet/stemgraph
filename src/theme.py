@@ -25,6 +25,7 @@ BUILD_HOVER = "#429050"          # halfway from grass-8 to grass-9, not a Radix 
 BUILD_TEXT = QColor("#ffffff")   # its text and play icon (white on grass-8 is about 5:1)
 SELECTED = QColor("#eeeeee")     # gray-12
 PAID = QColor("#ffca16")         # amber-11: what costs money
+PAID_TAG = QColor("#e796f3")     # plum-11, the Paid tag on an MVSEP node: amber would clash with its purple strip
 FIELD_BACKGROUND = "#191919"     # gray-2
 FIELD_BORDER = "#3a3a3a"         # gray-6
 FIELD_BORDER_ACTIVE = "#606060"  # gray-8
