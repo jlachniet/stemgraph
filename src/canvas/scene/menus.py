@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QGraphicsProxyWidget, QMenu
 
 from document.node_types import NODE_TYPES
 from strings import canvas_text
+from theme import NODE_CATEGORIES
 
 # Edit commands: shortcuts, used by the main window's Edit menu and shown in the right-click menus.
 EDIT_SHORTCUTS = {
@@ -18,11 +19,13 @@ EDIT_SHORTCUTS = {
     "delete": ("Del", "Backspace"),
     "select_all": ("Ctrl+A",),
 }
-# Right-click "add node" menu, with a divider between groups. Input and Output come first; keep every other
-# group sorted alphabetically by node title (what the menu shows), not by type key, when adding a node type.
+# Right-click "add node" menu: the node categories, with a divider between groups. Input and Output share one, as
+# the ends of every graph. Within a group, nodes go by category, then by title (what the menu shows).
+MENU_CATEGORY_GROUPS = [("input", "output"), ("separate",), ("line_up",), ("mix",)]
 MENU_GROUPS = [
-    ["input", "output"],
-    ["align", "gain", "invert", "map_channels", "match", "mix", "mvsep", "pan", "split_mid_side", "subtract"],
+    sorted((key for key, category in NODE_CATEGORIES.items() if category in group),
+           key=lambda key, group=group: (group.index(NODE_CATEGORIES[key]), NODE_TYPES[key].title))
+    for group in MENU_CATEGORY_GROUPS
 ]
 
 
