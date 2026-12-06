@@ -10,6 +10,7 @@ from document.field_values import (
     OFF,
     SHOWN_ON,
     TOGGLES,
+    is_checked,
     parse_level,
     parse_pan,
 )
@@ -44,7 +45,7 @@ class Node:
 
     def is_on(self, name: str) -> bool:
         """Whether a checkbox field is in effect checked."""
-        return self._in_effect(name) != OFF
+        return is_checked(name, self._in_effect(name))
 
     def _in_effect(self, name: str) -> str:
         """A field's value, or its default ("") while the node hides it."""
@@ -57,7 +58,7 @@ class Node:
         hidden = set()
         for name in self.type.fields:
             value = "" if name in hidden else self.values.get(name, "")
-            if name in TOGGLES and value == OFF:
+            if name in TOGGLES and not is_checked(name, value):
                 hidden.update(TOGGLES[name])
             elif name in AUTO_HIDES and value == AUTO:
                 hidden.update(AUTO_HIDES[name])

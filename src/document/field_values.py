@@ -102,14 +102,30 @@ RATES = {"": 44100, "48000": 48000, "88200": 88200, "96000": 96000, "176400": 17
 # soxr's own LQ and QQ are left out: they're no faster than MQ, and less accurate.
 SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 
-# Checkbox fields, each with the fields of its node shown only while it's checked. Checked is the default and is
-# stored as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
+# Checkbox fields, each with the fields of its node shown only while it's checked. The default is stored as "", so
+# that a node left on it saves the same as one never touched. It's checked, and unchecked is OFF, unless the field is
+# in UNCHECKED_BY_DEFAULT: then it's unchecked, and checked is ON.
 OFF = "off"
-# Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation.
-TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": ()}
+ON = "on"
+# Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation. "match" is
+# a Subtract's Match level, "match_level" an Align's.
+TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": (), "match_level": ()}
+UNCHECKED_BY_DEFAULT = {"match_level"}
 # Fields kept on a node but never shown in it, each a checkbox value like TOGGLES ("" checked, OFF unchecked). An
 # Output's "build" is whether a build writes it, chosen in the Build dialog.
 HIDDEN_FIELDS = {"build"}
+
+
+def is_checked(name: str, value: str) -> bool:
+    """Whether a checkbox field (see TOGGLES) holding `value` is checked."""
+    return value == ON if name in UNCHECKED_BY_DEFAULT else value != OFF
+
+
+def checkbox_value(name: str, checked: bool) -> str:
+    """What a checkbox field (see TOGGLES) holds when checked or not."""
+    if name in UNCHECKED_BY_DEFAULT:
+        return ON if checked else ""
+    return "" if checked else OFF
 
 
 def _shows_or_hides(name: str) -> set[str]:

@@ -106,6 +106,16 @@ def test_subtract_match_level_round_trips_and_checked_is_not_saved():
     assert loaded.nodes[subtract.id].values == {"match": "off"} and not loaded.nodes[subtract.id].is_on("match")
 
 
+def test_align_match_level_round_trips_and_unchecked_is_not_saved():
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    graph.set_value(align.id, "match_level", "")
+    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
+    graph.set_value(align.id, "match_level", "on")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[align.id].values == {"match_level": "on"} and loaded.nodes[align.id].is_on("match_level")
+
+
 def test_rejects_unknown_alignment():
     node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"alignment": "fancy"}}
     with pytest.raises(ProjectError):

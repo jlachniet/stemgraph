@@ -9,7 +9,7 @@ from canvas.node.fields import CAPTION_GAP
 from canvas.node.mvsep_fields import MvsepFields
 from canvas.node.widgets import FieldWidgets
 from canvas.wires import PortItem, ShiftSelects
-from document.field_values import CHOICES, HIDDEN_FIELDS, OFF, TOGGLES, is_suboption
+from document.field_values import CHOICES, HIDDEN_FIELDS, TOGGLES, is_checked, is_suboption
 from document.graph import GRID, snap
 from document.node import Node
 from strings import node_text
@@ -113,7 +113,7 @@ class NodeItem(FieldWidgets, MvsepFields, ShiftSelects, QGraphicsItem):
                 if name in CHOICES:
                     widget.setCurrentIndex(max(widget.findData(self.node.values.get(name, "")), 0))
                 else:
-                    widget.setChecked(self.node.values.get(name, "") != OFF)
+                    widget.setChecked(is_checked(name, self.node.values.get(name, "")))
                 widget.blockSignals(False)
 
     def update_layout(self) -> None:

@@ -13,14 +13,19 @@ class AlignSteps:
     """For StepPlanner: the steps of Align, Match Level and Subtract nodes, which line audio up with a reference."""
 
     def _require_align(self, node: Node, output: int) -> tuple:
-        """Each output is the audio input on its row, aligned to the reference."""
+        """Each output is the audio input on its row, aligned to the reference, and its level matched to it if the
+        node says to."""
         key = ("node", node.id, output)
         if key not in self.done:
             index = self.graph.output_input(node.id, output)
             reference = self._source(node, 0)
             source = self._source(node, index)
             self.done.add(key)
-            self._add_align(source, reference, key, node, index, match=node.choice("polarity") != KEEP)
+            matched = node.is_on("match_level")
+            aligned = ("aligned", node.id, index) if matched else key
+            self._add_align(source, reference, aligned, node, index, match=node.choice("polarity") != KEEP)
+            if matched:
+                self._add_match(aligned, reference, key, node, index)
         return key
 
     def _require_match(self, node: Node, output: int) -> tuple:

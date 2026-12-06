@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QGraphicsProxyWidget, Q
 
 from canvas.node.fields import CAPTION_GAP, CheckField, TextField, choice_field
 from canvas.node.sliders import LevelField, PanField, SliderField
-from document.field_values import CHOICES, DEFAULT_NOT_FIRST, LEVELS, OFF, PANS, TOGGLES
+from document.field_values import CHOICES, DEFAULT_NOT_FIRST, LEVELS, PANS, TOGGLES, checkbox_value, is_checked
 from document.graph import GRID
 from document.node_types import NODE_TYPES
 from preferences import LAST_AUDIO_DIR_KEY, app_settings
@@ -21,6 +21,7 @@ TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "align": (node_text.ALIGN_FIRST, node_text.ALIGN_FIRST_TIP),
     "whiten": (node_text.WHITEN, node_text.WHITEN_TIP),
     "match": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
+    "match_level": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_ALIGN_TIP),
 }
 CAPTION_MAX = 0.45  # of a node's width past the indent: longer captions (an MVSEP option's) are cut short
 SUBOPTION_INDENT = GRID  # how far a suboption (one another field shows or hides) sits right of the others
@@ -99,8 +100,8 @@ class FieldWidgets:
         label, tip = TOGGLE_LABELS[name]
         field = CheckField(label)
         field.setToolTip(tip)
-        field.setChecked(self.node.values.get(name, "") != OFF)  # as stored, even while hidden
-        field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, "" if checked else OFF))
+        field.setChecked(is_checked(name, self.node.values.get(name, "")))  # as stored, even while hidden
+        field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, checkbox_value(name, checked)))
         return field
 
     def _slider_field(self, field: SliderField) -> QWidget:

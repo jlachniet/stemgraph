@@ -67,13 +67,26 @@ def test_unchecking_whiten_stores_it_and_hides_nothing(view):
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[align.id]
-    algorithm, precision, whiten, polarity = item.fields
+    algorithm, precision, whiten, polarity, match = item.fields
     assert whiten.widget().isChecked()
     height = item.rect.height()
 
     click(view, whiten.mapToScene(whiten.widget().rect().center()))
     assert graph.nodes[align.id].values["whiten"] == "off" and not whiten.widget().isChecked()
-    assert item.fields == [algorithm, precision, whiten, polarity] and item.rect.height() == height
+    assert item.fields == [algorithm, precision, whiten, polarity, match] and item.rect.height() == height
+
+
+def test_checking_an_aligns_match_level_stores_it(view):
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    view.set_graph(graph, ViewState())
+    _, match = view.scene().node_items[align.id].fields
+    assert not match.widget().isChecked()
+
+    click(view, match.mapToScene(match.widget().rect().center()))
+    assert graph.nodes[align.id].values["match_level"] == "on" and match.widget().isChecked()
+    click(view, match.mapToScene(match.widget().rect().center()))
+    assert graph.nodes[align.id].values["match_level"] == "" and not graph.nodes[align.id].is_on("match_level")
 
 
 def test_correlation_shows_its_precision_and_drift_correction_its_mode_below_it(view):
@@ -83,24 +96,24 @@ def test_correlation_shows_its_precision_and_drift_correction_its_mode_below_it(
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[align.id]
-    algorithm, precision, whiten, polarity = item.fields
+    algorithm, precision, whiten, polarity, match = item.fields
     # Better choices come later in a list, so the default, Sub-sample, isn't first and says it's the default.
     assert [precision.widget().itemText(i) for i in range(precision.widget().count())] == [
         "Whole sample", "Sub-sample (default)"]
     assert precision.widget().currentData(ChoiceField.SHORT_LABEL_ROLE) == "Sub-sample"
     height, algorithm_y, precision_y = item.rect.height(), algorithm.y(), precision.y()
     precision.widget().setCurrentIndex(precision.widget().findData("whole_sample"))
-    assert graph.nodes[align.id].values["precision"] == "whole_sample" and len(item.fields) == 4
+    assert graph.nodes[align.id].values["precision"] == "whole_sample" and len(item.fields) == 5
 
     field = algorithm.widget()
     field.setCurrentIndex(field.findData("drift"))
     assert graph.nodes[align.id].values["alignment"] == "drift"
-    assert len(item.fields) == 4 and item.fields[0] is algorithm and algorithm.y() == algorithm_y  # the box stays put
+    assert len(item.fields) == 5 and item.fields[0] is algorithm and algorithm.y() == algorithm_y  # the box stays put
     mode = item.fields[1]
     assert mode is not precision and mode.y() == precision_y and item.rect.height() == height  # in its place
     assert [mode.widget().itemText(i) for i in range(mode.widget().count())] == ["Fast", "Exhaustive"]
     mode.widget().setCurrentIndex(mode.widget().findData("exhaustive"))
-    assert graph.nodes[align.id].values["drift"] == "exhaustive" and len(item.fields) == 4
+    assert graph.nodes[align.id].values["drift"] == "exhaustive" and len(item.fields) == 5
 
     field.setCurrentIndex(field.findData("correlation"))
     assert item.fields[1] is precision and precision.widget().currentData() == "whole_sample"
@@ -112,7 +125,7 @@ def test_alignment_settings_show_once_an_algorithm_is_chosen_by_name(view):
     view.set_graph(graph, ViewState())
     scene = view.scene()
     item = scene.node_items[align.id]
-    (proxy,) = item.fields  # Auto stands for the default settings too
+    proxy, match = item.fields  # Auto stands for the default settings too, but not for Match level
     field = proxy.widget()
     # The opened list says Auto is the default settings, and a separator sets it apart from the others.
     assert [field.itemText(i) for i in range(field.count())] == [
@@ -121,16 +134,16 @@ def test_alignment_settings_show_once_an_algorithm_is_chosen_by_name(view):
     height = item.rect.height()
 
     field.setCurrentIndex(field.findData("drift"))
-    assert len(item.fields) == 4 and item.rect.height() == height + 3 * GRID
+    assert len(item.fields) == 5 and item.rect.height() == height + 3 * GRID
     item.fields[1].widget().setCurrentIndex(1)  # Exhaustive
     item.fields[2].widget().click()  # Whiten
     assert graph.nodes[align.id].values["drift"] == "exhaustive" and graph.nodes[align.id].values["whiten"] == "off"
 
     field.setCurrentIndex(field.findData(""))  # resets the settings, which choosing drift correction shows again
-    assert graph.nodes[align.id].values == {"alignment": ""} and item.fields == [proxy]
+    assert graph.nodes[align.id].values == {"alignment": ""} and item.fields == [proxy, match]
     field.setCurrentIndex(field.findData("drift"))
     assert item.fields[1].widget().currentData() == "" and item.fields[2].widget().isChecked()
-    assert len(item.fields) == 4
+    assert len(item.fields) == 5
 
 
 @pytest.mark.parametrize("key", NODE_TYPES)

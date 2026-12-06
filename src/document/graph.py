@@ -8,11 +8,11 @@ from document.field_values import (
     FREE_FIELDS,
     HIDDEN_FIELDS,
     LEVELS,
-    OFF,
     OUTPUT_KEY,
     PANS,
     SETTINGS,
     TOGGLES,
+    checkbox_value,
     parse_level,
     parse_pan,
 )
@@ -71,7 +71,8 @@ class Graph(GrowingInputs, Fragments):
             raise ValueError(f"{node.type.title} has no field {name!r}")
         if name in CHOICES and value not in (choice[0] for choice in CHOICES[name]):
             raise ValueError(f"{value!r} is not a choice for {name!r}")
-        if (name in TOGGLES or name in HIDDEN_FIELDS) and value not in ("", OFF):
+        checked_or_not = (checkbox_value(name, True), checkbox_value(name, False))
+        if (name in TOGGLES or name in HIDDEN_FIELDS) and value not in checked_or_not:
             raise ValueError(f"{value!r} is not a checkbox value")
         if name in LEVELS:
             parse_level(name, value)

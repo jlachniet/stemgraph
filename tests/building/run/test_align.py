@@ -75,6 +75,26 @@ def test_align_matches_polarity_unless_told_to_keep_it(tmp_path, polarity, inver
         assert (plan.INFO, "Stem has the opposite polarity to Mix; left as it is.") in lines
 
 
+@pytest.mark.parametrize("match_level", ["", "on"])
+def test_align_matches_the_level_to_the_reference_only_if_checked(tmp_path, match_level):
+    out = tmp_path / "out"
+    out.mkdir()
+    stem = tone(tmp_path / "stem.wav")
+    quiet = noise(tmp_path / "quiet.wav", 0, data=soundfile.read(stem, dtype="float64")[0] * 0.5)
+    g = Graph()
+    node = add_align(g, add_input(g, "Stem", quiet), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, 1)))
+    g.set_value(node, "match_level", match_level)
+    add_output(g, "Aligned", node)
+    ok, labels, lines = run(make_plan(g), out)
+    matching = ["Matching the level of Stem to Mix"] if match_level else []
+    assert ok and [label for _, label in labels] == [
+        "Loading mix.wav", "Loading quiet.wav", "Aligning Stem to Mix", *matching, "Preparing Aligned.wav",
+        *finish("Aligned.wav")]
+    expected = search.shift(soundfile.read(quiet, dtype="float64")[0], 1) * (2 if match_level else 1)
+    assert np.allclose(read(out / "Aligned.wav"), expected, atol=1e-6)
+    assert ((plan.INFO, "Changed the level of Stem by +6.02 dB to match Mix.") in lines) == bool(match_level)
+
+
 def test_align_with_nothing_in_common_leaves_the_audio_alone(tmp_path):
     out = tmp_path / "out"
     out.mkdir()

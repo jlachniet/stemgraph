@@ -41,7 +41,7 @@ NODE_TYPES = {
                       fields=("name", "file")),
     "align": NodeType(
         node_text.NODE_ALIGN, node_text.NODE_ALIGN_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
-        fields=("alignment", "precision", "drift", "whiten", "polarity"), growing=True,
+        fields=("alignment", "precision", "drift", "whiten", "polarity", "match_level"), growing=True,
         per_input_output=node_text.PORT_AUDIO, empty_input_output=True, width=9,
     ),
     "split_mid_side": NodeType(
