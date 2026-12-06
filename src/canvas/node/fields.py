@@ -46,9 +46,20 @@ class ChoiceField(QComboBox):
         if self.count() > MAX_LIST_ROWS:
             self._shorten_list()
         else:
-            # The whole list fits, but Qt may scroll it towards the current item anyway, out of reach of a list with
-            # no scroll bar (see choice_field).
-            self.view().scrollToTop()
+            self._fit_list()
+
+    def _fit_list(self) -> None:
+        """Scroll the opened list to the top, where Qt may have scrolled it towards the current item, out of reach of
+        a list with no scroll bar (see choice_field). A list less than a row short of its rows is made tall enough
+        for them: with a separator among them, Qt makes it a pixel short, and the wheel then scrolls it a whole row
+        past its end. One Qt cut shorter, to fit the space it has, is left to scroll."""
+        view = self.view()
+        view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)  # so the scroll range is the shortfall in pixels
+        shortfall = view.verticalScrollBar().maximum()
+        if 0 < shortfall < view.sizeHintForRow(0):
+            container = view.window()
+            container.resize(container.width(), container.height() + shortfall)
+        view.scrollToTop()
 
     def _shorten_list(self) -> None:
         """Make the opened list MAX_LIST_ROWS rows tall, with a scroll bar: in the scene Qt makes it as tall as all its

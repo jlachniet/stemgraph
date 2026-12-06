@@ -1,6 +1,6 @@
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QApplication, QGraphicsProxyWidget
+from PySide6.QtWidgets import QApplication, QComboBox, QGraphicsProxyWidget
 
 from canvas.node.fields import MAX_LIST_ROWS, ChoiceField
 from canvas.view.view import EditorView
@@ -71,6 +71,30 @@ def test_the_wheel_scrolls_an_opened_dropdown_rather_than_zooming(view, qapp):
     assert scroll_bar.value() == 0
     wheel(view, over, 5)  # past the top: the list can't take it, and the canvas doesn't either
     assert view.view_state() == canvas and scroll_bar.value() == 0
+    field.hidePopup()
+
+
+def test_the_wheel_cannot_scroll_a_short_list_with_a_separator_past_its_end(view, qapp, monkeypatch):
+    # On Windows, under the app's style sheet, Qt opens a list with a separator a pixel short of its rows; the
+    # offscreen platform the tests run on doesn't, so do it here.
+    qt_show_popup = QComboBox.showPopup
+
+    def show_popup_a_pixel_short(field):
+        qt_show_popup(field)
+        container = field.view().window()
+        container.resize(container.width(), container.height() - 1)
+        container.layout().activate()
+    monkeypatch.setattr(QComboBox, "showPopup", show_popup_a_pixel_short)
+    graph = Graph()
+    align = graph.add_node("align", 0, 0)
+    view.set_graph(graph, ViewState())
+    field = view.scene().node_items[align.id].fields[0].widget()  # Auto, a separator, then the algorithms
+    field.showPopup()
+    qapp.processEvents()
+    popup = next(i for i in view.scene().items()
+                 if isinstance(i, QGraphicsProxyWidget) and i.widget().windowType() == Qt.Popup)
+    wheel(view, view.mapFromScene(popup.sceneBoundingRect().center()), -3)  # down
+    assert field.view().visualRect(field.model().index(0, 0)).top() == 0
     field.hidePopup()
 
 
