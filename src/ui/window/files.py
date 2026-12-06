@@ -35,23 +35,25 @@ class ProjectFiles:
             self._remember_dir(path)
             self._open_path(path)
 
-    def open_recent(self, path: str) -> None:
+    def open_file(self, path: str) -> bool:
+        """Open the project at `path`, chosen from the recent projects or passed on the command line; whether it
+        opened. A missing file is dropped from the recent projects."""
         if not os.path.isfile(path):
             dialogs.show_error(self, file_text.PROJECT_NOT_FOUND.format(file=Path(path).name, path=path))
             self._remove_recent(path)
-            return
-        if self.maybe_save():
-            self._open_path(path)
+            return False
+        return self.maybe_save() and self._open_path(path)
 
-    def _open_path(self, path: str) -> None:
+    def _open_path(self, path: str) -> bool:
         try:
             graph, view = load(path)
         except (ProjectError, OSError) as error:
             reason = error if isinstance(error, ProjectError) else (error.strerror or error)
             dialogs.show_error(self, file_text.CANT_OPEN.format(file=Path(path).name, reason=reason))
-            return
+            return False
         self._show(graph, view, path)
         self._add_recent(path)
+        return True
 
     def save(self) -> bool:
         if self.path is None:

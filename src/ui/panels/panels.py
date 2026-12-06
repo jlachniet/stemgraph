@@ -6,13 +6,13 @@ the main window closes them, and Tab cycles through their own controls only.
 
 import html
 import re
-from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRect, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, QLabel, QPushButton, QWidget
 
+from assets import ASSET_DIR
 from theme import (
     DISABLED_TEXT,
     FIELD_BACKGROUND,
@@ -26,7 +26,7 @@ from theme import (
     TEXT,
 )
 
-LOCKUP = Path(__file__).parents[3] / "assets" / "lockup.svg"
+LOCKUP = ASSET_DIR / "lockup.svg"
 
 PANEL_MARGIN = 24
 PANEL_RADIUS = 8

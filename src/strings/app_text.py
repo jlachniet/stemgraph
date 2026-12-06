@@ -32,13 +32,22 @@ ABOUT_THIRD_PARTY_HEADING = "Third-party credits"
 THIRD_PARTY_SOFTWARE = [
     "{keyring}keyring{end}, MIT license, with {jaraco}jaraco.classes, jaraco.context and jaraco.functools{end}, MIT "
     "license, {more_itertools}more-itertools{end}, MIT license, and {pywin32_ctypes}pywin32-ctypes{end}, BSD license",
-    "{numpy}NumPy{end}, BSD license",
-    "{soundfile}python-soundfile{end}, BSD license, with {libsndfile}libsndfile{end}, LGPL v2.1, {flac}FLAC{end}, BSD "
-    "license, {lame}LAME{end}, LGPL v2, {mpg123}mpg123{end}, LGPL v2.1, {vorbis}Ogg Vorbis{end}, BSD license, and "
+    "{numpy}NumPy{end}, BSD license, with {openblas}OpenBLAS{end}, BSD license, {lapack}LAPACK{end}, BSD license, and "
+    "the {gcc_runtime}GCC runtime library{end}, GPL v3 with the GCC runtime library exception",
+    "{pyinstaller}PyInstaller{end}, GPL v2 with the bootloader exception",
+    "{python}Python{end}, PSF license, with {bzip2}bzip2{end}, bzip2 license, {expat}Expat{end}, MIT license, "
+    "{libffi}libffi{end}, MIT license, {mpdecimal}mpdecimal{end}, BSD license, {openssl}OpenSSL{end}, Apache license "
+    "2.0, {xz}XZ Utils{end}, BSD Zero Clause license, {zlib_ng}zlib-ng{end}, zlib license, and {zstd}Zstandard{end}, "
+    "BSD license",
+    "{soundfile}python-soundfile{end}, BSD license, with {cffi}CFFI{end}, MIT No Attribution license, "
+    "{pycparser}pycparser{end}, BSD license, {libsndfile}libsndfile{end}, LGPL v2.1, {flac}FLAC{end}, BSD license, "
+    "{lame}LAME{end}, LGPL v2, {mpg123}mpg123{end}, LGPL v2.1, {vorbis}Ogg Vorbis{end}, BSD license, and "
     "{opus}Opus{end}, BSD license",
     "{soxr}python-soxr{end}, LGPL v2.1, with {libsoxr}libsoxr{end}, LGPL v2.1, and {pffft}PFFFT{end}, FFTPACK license",
     "{qt}Qt for Python{end} (PySide6), LGPL v3",
     "{radix_icons}Radix Icons{end} and {radix_colors}Radix Colors{end}, MIT license",
+    "{truststore}Truststore{end}, MIT license",
+    "{typing_extensions}typing_extensions{end}, PSF license",
 ]
 THIRD_PARTY_PAPERS = [
     'Deterministic global optimization from L. Breiman and A. Cutler, "{breiman_cutler}A deterministic algorithm for '

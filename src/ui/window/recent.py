@@ -42,7 +42,7 @@ class RecentFiles:
         for path, label in zip(paths, recent_labels(paths), strict=True):
             action = menu.addAction(label)
             action.setToolTip(path)
-            action.triggered.connect(lambda checked=False, p=path: self.open_recent(p))
+            action.triggered.connect(lambda checked=False, p=path: self.open_file(p))
         if paths:
             menu.addSeparator()
             menu.addAction(canvas_text.MENU_CLEAR_RECENT).triggered.connect(lambda: self._set_recent_files([]))

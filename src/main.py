@@ -1,15 +1,15 @@
 import sys
-from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QIcon, QWindow
 from PySide6.QtWidgets import QApplication
 
+from assets import ASSET_DIR
 from mvsep.api.catalog import catalog
 from theme import MENU_STYLE
 from ui.window.window import MainWindow
 
-LOGO = Path(__file__).parent.parent / "assets" / "logo.svg"
+LOGO = ASSET_DIR / "logo.svg"
 
 if sys.platform == "win32":
     # Without its own app ID, Windows groups the window under python.exe and shows Python's taskbar icon.
@@ -41,6 +41,12 @@ class MenuWindowStyle(QObject):
         return False
 
 
+def project_to_open(arguments: list[str]) -> str | None:
+    """The project file to open at startup, given the app's arguments after Qt has taken its own: the file Explorer
+    passes when a .sgp is opened, or None to show the start panel."""
+    return arguments[1] if len(arguments) > 1 else None
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(str(LOGO)))
@@ -56,7 +62,9 @@ def main() -> int:
     window = MainWindow()
     window.resize(1200, 800)
     window.show()
-    window.show_start()
+    path = project_to_open(app.arguments())
+    if not path or not window.open_file(path):
+        window.show_start()
     return app.exec()
 
 

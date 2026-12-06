@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 
+import truststore
+
 from dsp.audio import Cancelled
 from mvsep.api.models import API, HOST
 from strings import app_text, mvsep_text
@@ -47,7 +49,9 @@ class MaybeCharged(MvsepError):
 
 
 def context() -> ssl.SSLContext:
-    return ssl.create_default_context()  # verifies certificates
+    """Verifies certificates with the operating system, not Python's ssl: a fresh Windows lacks root certificates,
+    among them the one mvsep.com's chains to, until Windows fetches them, which it does only for its own checks."""
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 def connection() -> http.client.HTTPConnection:

@@ -4,3 +4,7 @@ __pycache__/
 
 # Test corpus, downloaded from the test-corpus-v1 release (see README.md)
 /tests/corpus/
+
+# PyInstaller and Inno Setup output (packaging/build.py)
+/build/
+/dist/

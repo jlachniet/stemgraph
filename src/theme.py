@@ -1,12 +1,12 @@
 """Colors, style sheets and icons."""
 
-from pathlib import Path
-
 from PySide6.QtCore import QByteArray, QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
-ICON_DIR = Path(__file__).parent.parent / "assets" / "icons"  # Radix Icons, MIT (see docs/design.md)
+from assets import ASSET_DIR
+
+ICON_DIR = ASSET_DIR / "icons"  # Radix Icons, MIT (see docs/design.md)
 ICON_SIZE = 15  # Radix Icons are drawn on a 15px grid; render them 1:1 so they stay crisp
 CONTROL_RADIUS = 5  # corner rounding of the corner controls (node text boxes use 3px)
 # Radix Colors dark scales (see docs/design.md)

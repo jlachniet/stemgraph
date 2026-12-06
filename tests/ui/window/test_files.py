@@ -175,10 +175,10 @@ def test_invalid_file_shows_error_and_keeps_project(win, prompts, errors, file_d
 
 def test_opening_the_open_file_reloads_it(win, prompts, tmp_path):
     path = saved_project(tmp_path)
-    win.open_recent(path)
+    assert win.open_file(path)
     add_node(win, x=480)
     prompts.answers = [DISCARD]
-    win.open_recent(path)
+    win.open_file(path)
     assert node_count(win) == 1
     assert not win.isWindowModified()
 
@@ -187,7 +187,7 @@ def test_missing_recent_file_shows_error_and_is_removed(win, prompts, errors, tm
     missing = (tmp_path / "gone.sgp").as_posix()
     win._add_recent(missing)
     add_node(win)
-    win.open_recent(missing)
+    assert not win.open_file(missing)
     assert errors == [f"gone.sgp couldn't be found.\n\n{missing}"]
     assert prompts.asked == []  # nothing would be replaced, so no need to ask
     assert win.recent_files() == []

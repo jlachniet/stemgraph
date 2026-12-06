@@ -133,7 +133,7 @@ class RecentList(QListWidget):
 class StartPanel(Panel):
     """New, Open… and the recent projects, with the logo, version and credits. Shown when stemgraph starts.
 
-    `window` is the MainWindow: it provides new(), open(), open_recent(path), recent_files() and recent_changed,
+    `window` is the MainWindow: it provides new(), open(), open_file(path), recent_files() and recent_changed,
     and closes the panel when a project is opened or started.
     """
 
@@ -160,7 +160,7 @@ class StartPanel(Panel):
         left.addWidget(self.credits)
 
         self.recent = RecentList()
-        self.recent.opened.connect(window.open_recent)
+        self.recent.opened.connect(window.open_file)
         self.recent.setFixedHeight(max_recent * self.recent.delegate.row_height())
         self.no_recent = muted_label(app_text.NO_RECENT)
         self.no_recent.setContentsMargins(ROW_PADDING, 0, 0, 0)
