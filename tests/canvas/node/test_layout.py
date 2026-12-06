@@ -165,6 +165,7 @@ def test_align_audio_inputs_grow_each_with_an_output_beside_it(view):
     scene = view.scene()
     item = scene.node_items[align.id]
     assert [port.is_open for port in item.inputs] == [False, True] and len(item.outputs) == 1  # the empty one's
+    assert item.outputs[0].is_open
     height = item.rect.height()
     scene.connect_ports(scene.node_items[ref.id].outputs[0], item.inputs[0])
     assert len(item.inputs) == 2 and len(item.outputs) == 1  # the reference has no output
@@ -172,16 +173,33 @@ def test_align_audio_inputs_grow_each_with_an_output_beside_it(view):
     scene.connect_ports(scene.node_items[b.id].outputs[0], item.inputs[2])
     assert [port.is_open for port in item.inputs] == [False, False, False, True]
     assert len(item.outputs) == 3 and item.rect.height() == height + 2 * GRID
+    assert [port.is_open for port in item.outputs] == [False, False, True]  # only the empty input's
     assert [port.y() for port in item.outputs] == [port.y() for port in item.inputs[1:]]  # beside its input
     scene.connect_ports(item.outputs[1], scene.node_items[out.id].inputs[0])
     scene.wire_items[Connection(a.id, 0, align.id, 1)].setSelected(True)
     scene.delete_selected()
     assert len(item.inputs) == 3 and len(item.outputs) == 2
+    assert [port.is_open for port in item.outputs] == [False, True]
     wire = scene.wire_items[Connection(align.id, 0, out.id, 0)]  # moved up with its input
     assert wire.src is item.outputs[0] and item.outputs[0].y() == item.inputs[1].y()
     scene.undo()
     item = scene.node_items[align.id]
     assert len(item.outputs) == 3 and scene.wire_items[Connection(align.id, 1, out.id, 0)].src is item.outputs[1]
+
+
+def test_a_wire_from_aligns_empty_output_waits_for_its_input_which_fills_the_port(view):
+    graph = Graph()
+    stem = graph.add_node("input", 0, 0)
+    align = graph.add_node("align", 240, 0)
+    out = graph.add_node("output", 480, 0)
+    view.set_graph(graph, ViewState())
+    scene = view.scene()
+    item = scene.node_items[align.id]
+    scene.connect_ports(item.outputs[0], scene.node_items[out.id].inputs[0])
+    assert item.outputs[0].is_open  # connected, but nothing comes out until its input is
+    scene.connect_ports(scene.node_items[stem.id].outputs[0], item.inputs[1])
+    assert [port.is_open for port in item.outputs] == [False, True]
+    assert scene.wire_items[Connection(align.id, 0, out.id, 0)].src is item.outputs[0]
 
 
 def test_mix_inputs_grow_and_shrink_with_its_wires(view):
