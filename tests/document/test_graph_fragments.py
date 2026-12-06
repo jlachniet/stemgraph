@@ -80,7 +80,7 @@ def test_add_source_appends_and_skips_what_is_already_connected():
     assert len(graph.sources(mix)) == 2
 
 
-def separated(graph: Graph, outputs):
+def mvsep_with_outputs(graph: Graph, outputs):
     node = graph.add_node("mvsep", 0, 0)
     graph.set_outputs(node.id, outputs)
     return node
@@ -88,7 +88,7 @@ def separated(graph: Graph, outputs):
 
 def test_dynamic_outputs_set_the_ports():
     graph = Graph()
-    node = separated(graph, [("vocals", "Vocals"), ("instrum", "Instrumental")])
+    node = mvsep_with_outputs(graph, [("vocals", "Vocals"), ("instrum", "Instrumental")])
     assert graph.output_labels(node.id) == ("Vocals", "Instrumental")
     out = graph.add_node("output", 240, 0)
     assert graph.can_connect(node.id, 1, out.id, 0) and not graph.can_connect(node.id, 2, out.id, 0)
@@ -102,7 +102,7 @@ def test_dynamic_outputs_set_the_ports():
 
 def test_wires_follow_their_output_s_key():
     graph = Graph()
-    node = separated(graph, [("vocals", "Vocals"), ("instrum", "Instrumental"), ("other", "Other")])
+    node = mvsep_with_outputs(graph, [("vocals", "Vocals"), ("instrum", "Instrumental"), ("other", "Other")])
     vocals, instrum = graph.add_node("output", 240, 0), graph.add_node("output", 240, 96)
     mix = graph.add_node("mix", 240, 192)
     graph.connect(node.id, 0, vocals.id, 0)
@@ -118,7 +118,7 @@ def test_wires_follow_their_output_s_key():
 
 def test_dynamic_outputs_are_part_of_the_state_and_copies():
     graph = Graph()
-    node = separated(graph, [("vocals", "Vocals")])
+    node = mvsep_with_outputs(graph, [("vocals", "Vocals")])
     graph.set_value(node.id, "model", "40")
     before = graph.state()
     graph.set_outputs(node.id, [("vocals", "Vocals"), ("instrum", "Instrumental")])

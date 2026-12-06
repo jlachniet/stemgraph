@@ -3,9 +3,9 @@
 import pytest
 
 from dsp import formats
-from separate_helpers import FakeMvsep
-from separation.mvsep import mvsep
-from separation.store.store import SeparationStore
+from mvsep.api import mvsep
+from mvsep.store.store import ResultStore
+from mvsep_helpers import FakeMvsep
 
 
 @pytest.fixture(autouse=True)
@@ -22,4 +22,4 @@ def fake(monkeypatch):
 
 @pytest.fixture
 def cache(tmp_path):
-    return SeparationStore(str(tmp_path / "store"))
+    return ResultStore(str(tmp_path / "store"))

@@ -6,10 +6,10 @@ from dataclasses import dataclass, field
 
 from alignment.alignments import AlignmentStore
 from dsp import formats
-from separation.mvsep import models
-from separation.remote import remote
-from separation.store.records import Separation
-from separation.store.store import SeparationStore
+from mvsep.api import models
+from mvsep.remote import remote
+from mvsep.store.records import Result
+from mvsep.store.store import ResultStore
 from strings import progress_text
 
 # Log line kinds
@@ -19,8 +19,8 @@ ERROR = "error"
 DONE = "done"  # the line that says the build finished and every file was written
 
 # Step kinds, which decide the order steps run in (see steps/order.py)
-SUBMIT = "submit"    # sends audio to MVSEP, or picks up a separation sent before
-COLLECT = "collect"  # waits for a separation and loads its stems
+SUBMIT = "submit"    # sends audio to MVSEP, or picks up a job sent before
+COLLECT = "collect"  # waits for a result and loads its stems
 
 
 class BuildProblems(Exception):
@@ -46,8 +46,8 @@ class Context:
     # cancel the build.
     choose_gain: Callable[[list[tuple[str, float]]], float | None] = lambda peaks: 0.0
     gain: float = 0.0                              # dB every file is turned down by
-    cache: SeparationStore | None = None           # the MVSEP separations made on this computer
-    runner: remote.SeparationRunner | None = None  # gets separations from MVSEP in the background
+    cache: ResultStore | None = None           # the MVSEP results made on this computer
+    runner: remote.MvsepRunner | None = None  # gets results from MVSEP in the background
     alignments: AlignmentStore | None = None       # the alignments found on this computer, which steps use and add to
 
 
@@ -67,9 +67,9 @@ class Step:
 
 @dataclass
 class PaidJob:
-    """A separation a build would send to MVSEP, for the user to confirm."""
+    """An MVSEP job a build would send, for the user to confirm."""
 
-    source: str                                     # what is separated: "Song"
+    source: str                                     # what is processed: "Song"
     model: str                                      # the model's name
     seconds: float                                  # how long the audio is, or at most if not `exact`
     credits: int                                    # what it costs, at most; 0 if an earlier build already paid
@@ -79,13 +79,13 @@ class PaidJob:
 
 
 @dataclass
-class SeparateNode:
-    """What a build does for a Separate node: use a saved separation, pick up a job, or start one."""
+class MvsepNode:
+    """What a build does for an MVSEP node: use a saved result, pick up a job, or start one."""
 
-    key: str                                        # see separation_key
-    cached: Separation | None = None
+    key: str                                        # see result_key
+    cached: Result | None = None
     pending: str | None = None                      # the MVSEP job hash of a job an earlier build started
-    evicted: str | None = None                      # when, if `pending` is the job of a separation moved to the
+    evicted: str | None = None                      # when, if `pending` is the job of a result moved to the
                                                     # Recycle Bin, which MVSEP may still have
     model: models.Model | None = None
     chosen: dict[str, str] = field(default_factory=dict)  # the node's option values
@@ -98,9 +98,9 @@ class Plan:
     files: list[str]                                # export file names, in the order they are written
     rate: int                                       # the project's sample rate, which every step works at
     export: formats.Export = field(default_factory=formats.Export)  # the format files are written in
-    paid: list[PaidJob] = field(default_factory=list)  # separations to confirm, those already paid for included
-    separations: dict[int, str] = field(default_factory=dict)  # Separate node id -> the key of its separation
-    cache: SeparationStore | None = None
+    paid: list[PaidJob] = field(default_factory=list)  # MVSEP jobs to confirm, those already paid for included
+    result_keys: dict[int, str] = field(default_factory=dict)  # MVSEP node id -> the key of its result
+    cache: ResultStore | None = None
     alignments: AlignmentStore | None = None
 
     @property

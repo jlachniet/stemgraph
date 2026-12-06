@@ -10,7 +10,7 @@ import pytest  # noqa: E402
 from PySide6.QtCore import QSettings, QStandardPaths  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-# Per-user data (such as the store of MVSEP separations) goes to a test folder, never the real one.
+# Per-user data (such as the store of MVSEP results) goes to a test folder, never the real one.
 QStandardPaths.setTestModeEnabled(True)
 
 
@@ -27,9 +27,9 @@ def isolated_settings(tmp_path):
 
 @pytest.fixture(autouse=True)
 def isolated_data(tmp_path, monkeypatch):
-    """Give every test its own per-user data folder, so separations and alignments one test keeps never reach
+    """Give every test its own per-user data folder, so results and alignments one test keeps never reach
     another."""
-    from separation.mvsep import catalog
+    from mvsep.api import catalog
     from ui.window import window
     folder = str(tmp_path / "data")
     monkeypatch.setattr(catalog, "data_folder", lambda: folder)
@@ -70,7 +70,7 @@ def memory_keyring():
 @pytest.fixture(autouse=True)
 def fresh_catalog():
     """Every test starts with MVSEP's models unknown, as before the first fetch; none is fetched."""
-    from separation.mvsep import catalog
+    from mvsep.api import catalog
     catalog._catalog = None
     yield
     catalog._catalog = None
@@ -82,7 +82,7 @@ def models(qapp):
     import json
     from pathlib import Path
 
-    from separation.mvsep import catalog
+    from mvsep.api import catalog
     data = json.loads((Path(__file__).parent / "fixtures" / "mvsep_algorithms.json").read_text(encoding="utf-8"))
     catalog.catalog().set_data(data)
     return catalog.catalog()

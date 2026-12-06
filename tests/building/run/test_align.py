@@ -147,16 +147,16 @@ def test_only_the_align_outputs_an_output_needs_are_aligned(tmp_path):
         "Loading mix.wav", "Loading b.wav", "Aligning B to Mix", "Preparing Out.wav", *finish("Out.wav")]
 
 
-def test_an_align_outputs_separation_key_does_not_depend_on_its_other_inputs(tmp_path):
+def test_an_align_outputs_result_key_does_not_depend_on_its_other_inputs(tmp_path):
     files = {name: noise(tmp_path / f"{name}.wav", seed) for seed, name in enumerate(("mix", "a", "b"))}
 
     def key(with_a: bool) -> str:
         g = Graph()
         node = add_align(g, add_input(g, "A", files["a"]) if with_a else None, add_input(g, "Mix", files["mix"]))
         g.add_source(add_input(g, "B", files["b"]), 0, node)
-        separate = g.add_node("mvsep", 500, 0)
-        g.connect(node, 1 if with_a else 0, separate.id, 0)
-        return recipes.separation_key(g, separate.id)
+        mvsep_node = g.add_node("mvsep", 500, 0)
+        g.connect(node, 1 if with_a else 0, mvsep_node.id, 0)
+        return recipes.result_key(g, mvsep_node.id)
 
     assert key(True) == key(False) is not None
 

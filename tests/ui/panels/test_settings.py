@@ -7,8 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 import preferences
-from separation.mvsep import credentials, mvsep, web
-from separation.store import store
+from mvsep.api import credentials, mvsep, web
+from mvsep.store import store
 from store_helpers import KEY_A, KEY_B, download
 from strings import canvas_text, settings_text
 from ui import dialogs

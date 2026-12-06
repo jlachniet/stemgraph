@@ -1,4 +1,4 @@
-"""Running a build's plan: its steps, in the order they can run, with MVSEP's separations in the background. No Qt."""
+"""Running a build's plan: its steps, in the order they can run, with MVSEP jobs in the background. No Qt."""
 
 import os
 from collections.abc import Callable
@@ -7,9 +7,9 @@ from building.actions.processing import remove_file
 from building.plan import DONE, ERROR, INFO, SUBMIT, BuildError, Context, Plan
 from building.steps.order import StepQueue
 from dsp import audio
-from separation.mvsep import mvsep
-from separation.remote import remote
-from separation.remote.jobs import BuildFailure
+from mvsep.api import mvsep
+from mvsep.remote import remote
+from mvsep.remote.jobs import BuildFailure
 from strings import progress_text
 
 
@@ -21,13 +21,13 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
 
     `step_started(index, label)` is called as each step starts (index from 0), and also as the build starts waiting
     for MVSEP to finish what the next step needs. `activity(text)` is called whenever what the build waits on
-    changes: an ACTIVITY_ string, which follows the awaited separation's phase while waiting for MVSEP.
+    changes: an ACTIVITY_ string, which follows the awaited MVSEP job's phase while waiting for MVSEP.
     `log(kind, text)` is called for each log line. `cancelled()` is checked between steps and during long ones; a
     cancelled build writes nothing.
 
-    Separations are sent to MVSEP with the API key `token`, and got in the background while local steps run (see
-    separation/remote), with `client` (the mvsep module, or a stand-in for tests). `log` is then also called from other
-    threads. A failed separation fails the build at once. Steps run in the plan's order, except that those waiting
+    MVSEP jobs are sent with the API key `token`, and got in the background while local steps run (see
+    mvsep/remote), with `client` (the mvsep module, or a stand-in for tests). `log` is then also called from other
+    threads. A failed MVSEP job fails the build at once. Steps run in the plan's order, except that those waiting
     for MVSEP run as their results arrive.
 
     Once every file's audio is ready, if any would peak above 0 dBFS, `choose_gain(peaks)` is called with (file
@@ -36,7 +36,7 @@ def run(plan: Plan, folder: str, step_started: Callable[[int, str], None], log: 
     """
     runner = None
     if any(step.kind == SUBMIT for step in plan.steps):
-        runner = remote.SeparationRunner(token or "", plan.cache, log, cancelled, client)
+        runner = remote.MvsepRunner(token or "", plan.cache, log, cancelled, client)
     build = _Build(plan, folder, step_started, log, cancelled, activity, runner)
     build.ctx.choose_gain = choose_gain
     try:
@@ -71,7 +71,7 @@ class _Build:
 
     def __init__(self, plan: Plan, folder: str, step_started: Callable[[int, str], None],
                  log: Callable[[str, str], None], cancelled: Callable[[], bool], activity: Callable[[str], None],
-                 runner: remote.SeparationRunner | None) -> None:
+                 runner: remote.MvsepRunner | None) -> None:
         self.plan = plan
         self.folder = folder
         self.step_started = step_started
@@ -85,7 +85,7 @@ class _Build:
                            alignments=plan.alignments)
 
     def stopped(self) -> bool:
-        """Whether the build was cancelled, or a separation failed."""
+        """Whether the build was cancelled, or an MVSEP job failed."""
         return self.cancelled() or (self.runner is not None and self.runner.failure is not None)
 
     def check(self) -> None:
@@ -120,7 +120,7 @@ class _Build:
 
     def first_result(self, awaited: list[int], count: int) -> int:
         """Wait for whichever of these steps' MVSEP results comes first, and return that step, so that what it
-        unblocks (another separation, say) can start at once."""
+        unblocks (another MVSEP job, say) can start at once."""
         steps = self.plan.steps
         self.step_started(count, steps[awaited[0]].label if len(awaited) == 1 else progress_text.STEP_WAITING_MVSEP)
         keys = [steps[index].waits_for for index in awaited]

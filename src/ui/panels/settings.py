@@ -1,4 +1,4 @@
-"""The Settings panel: what new projects start with, the MVSEP API key and the saved separations."""
+"""The Settings panel: what new projects start with, the MVSEP API key and the saved results."""
 
 import html
 
@@ -6,8 +6,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
 from document.graph import GRID
+from mvsep.api import credentials, mvsep, web
 from preferences import new_project_setting, set_new_project_setting
-from separation.mvsep import credentials, mvsep, web
 from strings import mvsep_text, settings_text
 from tasks import Task
 from theme import FIELD_STYLE
@@ -19,8 +19,8 @@ from ui.panels.project_settings import CONTENT_WIDTH, SETTINGS_INDENT, SETTINGS_
 class SettingsPanel(CacheSettings, Panel):
     """Settings that aren't the open project's, in sections, each a heading with its items indented below: the
     project-wide settings new projects start with (kept in the settings file, see preferences.new_project_setting), the
-    saved MVSEP results (see separation/store), and MVSEP's, the API key, kept in the system's password store (see
-    separation/mvsep/credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance. A new
+    saved MVSEP results (see mvsep/store), and MVSEP's, the API key, kept in the system's password store (see
+    mvsep/api/credentials.py). Saving a key checks it with MVSEP first, and shows the account's balance. A new
     project's settings and the size limit apply as soon as they're chosen; the key has its own Save, so its section
     is last, next to the buttons."""
 

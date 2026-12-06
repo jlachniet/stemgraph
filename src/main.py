@@ -5,7 +5,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QIcon, QWindow
 from PySide6.QtWidgets import QApplication
 
-from separation.mvsep.catalog import catalog
+from mvsep.api.catalog import catalog
 from theme import MENU_STYLE
 from ui.window.window import MainWindow
 

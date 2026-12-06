@@ -1,4 +1,4 @@
-"""Separate nodes in a build: what decides a separation's result, what it costs, and whether MVSEP takes it."""
+"""MVSEP nodes in a build: what decides an MVSEP result, what it costs, and whether MVSEP takes it."""
 
 import hashlib
 import json
@@ -8,14 +8,14 @@ from alignment.drift import geometry
 from alignment.fast_drift import fast_drift
 from building.names import output_feeds
 from building.plan import file_key
-from document.field_values import DRIFT, EXHAUSTIVE, RATES, SEPARATE_OPTIONS
+from document.field_values import DRIFT, EXHAUSTIVE, MVSEP_OPTIONS, RATES
 from document.graph import Graph
 from document.node import Node
 from dsp import audio, resampler
-from separation.mvsep import mvsep
+from mvsep.api import mvsep
 
 _file_hashes: dict[tuple, str] = {}  # (file key, size, modification time) -> sha256 of the file's contents
-# separation key -> how long its audio turned out to be, in frames, when longer than planned for (see
+# result key -> how long its audio turned out to be, in frames, when longer than planned for (see
 # build_mvsep.submit), so that the next build prices it at that length
 measured_frames: dict[str, int] = {}
 
@@ -34,11 +34,11 @@ def file_hash(path: str) -> str:
 
 
 class Unknown(Exception):
-    """Something a separation depends on can't be known: a problem already reported."""
+    """Something a result depends on can't be known: a problem already reported."""
 
 
 class Recipes:
-    """What decides each Separate node's result, and how long its audio can be."""
+    """What decides each MVSEP node's result, and how long its audio can be."""
 
     def __init__(self, graph: Graph, feeds: dict, file_info: dict) -> None:
         self.graph = graph
@@ -68,7 +68,7 @@ class Recipes:
                 found["resampled"] = [file_rate, self.resampling]
             return found
         if node.type_key == "mvsep":
-            return {"separation": self.key(node_id), "output": node.outputs[output][0]}
+            return {"result": self.key(node_id), "output": node.outputs[output][0]}
         sources = [self.recipe(*source) for source in output_feeds(self.graph, node_id, output)]
         values = {name: node.choice(name) for name in node.type.fields if name != "name"}
         if self.graph.output_input(node_id, output) is not None:
@@ -78,7 +78,7 @@ class Recipes:
         return {"type": node.type_key, "output": output, "values": values, "sources": sources}
 
     def key(self, node_id: int) -> str:
-        """A Separate node's separation key: the sha256 of its recipe."""
+        """An MVSEP node's result key: the sha256 of its recipe."""
         if node_id not in self.keys:
             node = self.graph.nodes[node_id]
             feed = self.feeds.get((node_id, 0))
@@ -86,7 +86,7 @@ class Recipes:
                 raise Unknown
             recipe = {
                 "model": node.values.get("model", ""),
-                "options": {name: node.values[name] for name in SEPARATE_OPTIONS if node.values.get(name)},
+                "options": {name: node.values[name] for name in MVSEP_OPTIONS if node.values.get(name)},
                 "format": mvsep.OUTPUT_FORMAT,
                 "rate": self.rate,
                 "audio": self.recipe(*feed),
@@ -99,7 +99,7 @@ class Recipes:
         """The longest a node's output can be, in frames at the project's rate, and whether that is exactly how
         long it is. An alignment can move audio later, past the end of what it's aligned to, by as much as only
         running it tells (see _aligned), so what it feeds is counted at the longest it can be. Any other node's
-        output is as long as its longest source; a separation's stems are taken to be as long as what was sent,
+        output is as long as its longest source; a result's stems are taken to be as long as what was sent,
         which MVSEP doesn't promise (see build_mvsep.submit)."""
         node = self.graph.nodes[node_id]
         if node.type_key == "input":
@@ -140,8 +140,8 @@ class Recipes:
         return self._fed(node.id, index)
 
 
-def separation_key(graph: Graph, node_id: int) -> str | None:
-    """The key a Separate node's separation is saved under (see separation/store), or None if it can't be known yet
+def result_key(graph: Graph, node_id: int) -> str | None:
+    """The key an MVSEP node's result is saved under (see mvsep/store), or None if it can't be known yet
     (an input file missing or unreadable, or nothing connected)."""
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
     file_info = {}

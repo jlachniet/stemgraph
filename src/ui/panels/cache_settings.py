@@ -8,10 +8,10 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel
 
 from canvas.node.fields import choice_field
 from document.graph import GRID
+from mvsep.remote.jobs import gigabytes
+from mvsep.store.eviction import GB
+from mvsep.store.store import DEFAULT_LIMIT, LIMITS
 from preferences import cache_limit, set_cache_limit
-from separation.remote.jobs import gigabytes
-from separation.store.eviction import GB
-from separation.store.store import DEFAULT_LIMIT, LIMITS
 from strings import settings_text
 from tasks import Task
 from theme import FIELD_STYLE

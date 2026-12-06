@@ -11,9 +11,9 @@ from building import build
 from building.plan import BuildProblems, Plan
 from document.field_values import OFF
 from dsp import formats
+from mvsep.api import credentials
+from mvsep.api.catalog import catalog
 from preferences import app_settings
-from separation.mvsep import credentials
-from separation.mvsep.catalog import catalog
 from strings import build_text, progress_text
 from ui import dialogs, paid
 from ui.progress import ProgressDialog
@@ -28,7 +28,7 @@ class BuildCommand:
 
     def build(self) -> None:
         """Ask which Outputs to build, where and in what format; check the graph; confirm replacing files and paying
-        for separations; then build with a progress window. The Outputs come first, since they decide what the
+        for MVSEP; then build with a progress window. The Outputs come first, since they decide what the
         build checks and pays for."""
         try:
             token = credentials.get_key()
@@ -44,7 +44,7 @@ class BuildCommand:
             return
         app_settings().setValue(EXPORT_FORMAT_KEY, json.dumps(choice.export.to_dict()))
         scene.set_values([(node_id, "build", "" if built else OFF) for node_id, built in choice.outputs.items()])
-        # Separating or aligning an Input's audio reads its whole file, to find it saved.
+        # Processing an Input's audio with MVSEP, or aligning it, reads its whole file, to find it saved.
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             plan = build.make_plan(scene.graph, catalog(), self.store, bool(token), choice.export, self.alignments)
@@ -73,21 +73,21 @@ class BuildCommand:
         finally:
             self.build_action.setEnabled(True)
             self.view.build_button.setEnabled(True)
-            self._use_separations(plan)
+            self._use_results(plan)
 
     def _show_problems(self, problems: list[str]) -> None:
         listed = "\n".join(build_text.PROBLEM_ITEM.format(problem=p) for p in problems)
         dialogs.show_error(self, build_text.CANT_BUILD_YET.format(problems=listed))
 
-    def _use_separations(self, plan: Plan) -> None:
-        """Give each MVSEP node the outputs its separation really returned (even a failed build may have got some),
+    def _use_results(self, plan: Plan) -> None:
+        """Give each MVSEP node the outputs its result really returned (even a failed build may have got some),
         and remember them for its model and options."""
         scene = self.view.scene()
-        for node_id, key in plan.separations.items():
-            separation = self.store.get(key)
-            if node_id in scene.graph.nodes and separation:
-                returned = list(separation.outputs.items())
-                catalog().learn(separation.model, separation.options, returned)
+        for node_id, key in plan.result_keys.items():
+            result = self.store.get(key)
+            if node_id in scene.graph.nodes and result:
+                returned = list(result.outputs.items())
+                catalog().learn(result.model, result.options, returned)
                 scene.use_returned_outputs(node_id, returned)
         self._update_title()
 

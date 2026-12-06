@@ -176,10 +176,10 @@ def parse_pan(value: str) -> int:
     return percent
 
 
-# A Separate node's fields, set from MVSEP's list of models rather than checked against fixed choices: the model
+# An MVSEP node's fields, set from MVSEP's list of models rather than checked against fixed choices: the model
 # (MVSEP's render_id), its name (kept so the node still reads sensibly when the model can't be looked up), and the
 # model's options, by MVSEP's names for them.
-SEPARATE_OPTIONS = ("add_opt1", "add_opt2", "add_opt3", "add_opt4")
-FREE_FIELDS = {"model", "model_name", *SEPARATE_OPTIONS}
+MVSEP_OPTIONS = ("add_opt1", "add_opt2", "add_opt3", "add_opt4")
+FREE_FIELDS = {"model", "model_name", *MVSEP_OPTIONS}
 # A dynamic output's key, as MVSEP names it ("vocals", "back-instrum"); it also names the output's file.
 OUTPUT_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")

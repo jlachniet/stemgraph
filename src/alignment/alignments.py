@@ -2,7 +2,7 @@
 
 Only what an alignment found is kept, never the aligned audio: the speed, lag and polarity that take the source to
 the reference, which the build applies again in a moment (see align_actions.align). An alignment is found by its key: a
-hash of everything that decides it (see build_separations.alignment_key), so it's used again whatever node asks for it.
+hash of everything that decides it (see recipes.alignment_key), so it's used again whatever node asks for it.
 
 They're kept in one file in stemgraph's data folder, whichever project found them, up to MAX_ENTRIES of them: past
 that, those used longest ago are forgotten, and searched for again if they're needed.

@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsProxyWidget, QGraphicsRectItem, QWidget
 
 from canvas.node.fields import CAPTION_GAP
-from canvas.node.separate import SeparateFields
+from canvas.node.mvsep_fields import MvsepFields
 from canvas.node.widgets import FieldWidgets
 from canvas.wires import PortItem, ShiftSelects
 from document.field_values import CHOICES, HIDDEN_FIELDS, OFF, TOGGLES, is_suboption
@@ -44,7 +44,7 @@ FIELD_CAPTIONS = {
 }
 
 
-class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
+class NodeItem(FieldWidgets, MvsepFields, ShiftSelects, QGraphicsItem):
     def __init__(self, node: Node, input_count: int, output_labels: tuple[str, ...], output_rows: list[int]) -> None:
         super().__init__()
         self.node = node
@@ -58,13 +58,13 @@ class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
         self.drop_target = False
         self.width = node.type.width * GRID
         self.field_items: dict[str, QGraphicsProxyWidget] = {}  # every field, shown or not
-        self.captions: dict[str, str] = dict(FIELD_CAPTIONS)  # a Separate node's come from its model
-        self.separate_rows: list[str] = []  # a Separate node's fields, top to bottom
-        self._separate_widgets: list[tuple[str, QWidget]] = []  # them, as made, before the node's width is known
+        self.captions: dict[str, str] = dict(FIELD_CAPTIONS)  # an MVSEP node's come from its model
+        self.mvsep_rows: list[str] = []  # an MVSEP node's fields, top to bottom
+        self._mvsep_widgets: list[tuple[str, QWidget]] = []  # them, as made, before the node's width is known
         self._help_url: str | None = None  # the model row's help button's page, if it has one ("": greyed out)
         self.suboptions: set[str] = set()  # the fields indented under the one that shows or hides them
         if node.type_key == "mvsep":
-            self._add_separate_fields()
+            self._add_mvsep_fields()
         else:
             for name in node.type.fields:
                 if name in HIDDEN_FIELDS:
@@ -91,7 +91,7 @@ class NodeItem(FieldWidgets, SeparateFields, ShiftSelects, QGraphicsItem):
 
     def _shown(self) -> tuple[str, ...]:
         """The fields shown, top to bottom."""
-        return tuple(self.separate_rows) if self.node.type_key == "mvsep" else self.node.shown_fields()
+        return tuple(self.mvsep_rows) if self.node.type_key == "mvsep" else self.node.shown_fields()
 
     def _place_fields(self) -> None:
         """Rows, one grid cell each: title, then one per shown field (see Node.shown_fields), then the ports."""

@@ -19,8 +19,8 @@ def dependencies(steps: list[Step]) -> tuple[list[set[int]], list[list[int]]]:
 
 def priorities(steps: list[Step], needs: list[set[int]], needed_by: list[list[int]]) -> list[tuple[int, int]]:
     """How urgent each step is, most urgent lowest. MVSEP is nearly always the slowest part of a build, and the one
-    most likely to fail, so separations start as early as they can: first what sends audio to MVSEP (and the steps
-    it needs), then local work that doesn't need a separation, then waiting for separations and what needs them.
+    most likely to fail, so MVSEP jobs start as early as they can: first what sends audio to MVSEP (and the steps
+    it needs), then local work that doesn't need MVSEP, then waiting for MVSEP and what needs it.
     Within each, waiting for MVSEP comes after anything that can run at once."""
     def closure(start: list[int], links: list) -> set[int]:
         found, stack = set(), list(start)

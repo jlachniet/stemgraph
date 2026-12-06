@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from document.field_values import SEPARATE_OPTIONS
+from document.field_values import MVSEP_OPTIONS
 from strings import node_text
 
 
@@ -23,11 +23,11 @@ class NodeType:
     # Whether the empty growing input has its per-input output too, so the node always has an output. A wire from it
     # stays on that output when the input is connected.
     empty_input_output: bool = False
-    # Outputs that depend on the node's settings (an MVSEP separation's stems), kept on each node (Node.outputs);
+    # Outputs that depend on the node's settings (an MVSEP result's stems), kept on each node (Node.outputs);
     # `outputs` is then empty.
     dynamic_outputs: bool = False
     # In grid cells. A node with suboptions is one wider, to make room for their indent; an MVSEP node grows to fit
-    # its model, from this (see separate_fields.SEPARATE_MAX_WIDTH and docs/design.md).
+    # its model, from this (see mvsep_fields.MVSEP_MAX_WIDTH and docs/design.md).
     width: int = 8
 
     @property
@@ -71,6 +71,6 @@ NODE_TYPES = {
                        fields=("name", "build")),
     "mvsep": NodeType(
         node_text.NODE_MVSEP, node_text.NODE_MVSEP_TIP, (node_text.PORT_AUDIO,), (),
-        fields=("model", "model_name", *SEPARATE_OPTIONS), dynamic_outputs=True, width=13,
+        fields=("model", "model_name", *MVSEP_OPTIONS), dynamic_outputs=True, width=13,
     ),
 }

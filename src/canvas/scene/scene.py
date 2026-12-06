@@ -10,20 +10,20 @@ from canvas.node.item import NodeItem
 from canvas.scene.clipboard import SceneClipboard
 from canvas.scene.inputs import SceneInputs
 from canvas.scene.menus import SceneMenus
-from canvas.scene.separate import SeparateEdits
+from canvas.scene.mvsep_edits import MvsepEdits
 from canvas.scene.undo import SceneUndo
 from canvas.scene.wiring import SceneWires
 from canvas.wires import WireItem
 from document.field_values import AUTO_HIDES, SHOWN_ON, TOGGLES
 from document.graph import GRID, Graph
 from document.node import Connection, Node
-from separation.mvsep.catalog import catalog
+from mvsep.api.catalog import catalog
 from theme import BACKGROUND, GRID_LINE
 
 FIELD_SCROLL_MARGIN = 2 * GRID  # Tab scrolls a field at least this far inside the view
 
 
-class EditorScene(SceneInputs, SceneWires, SceneMenus, SeparateEdits, SceneUndo, SceneClipboard, QGraphicsScene):
+class EditorScene(SceneInputs, SceneWires, SceneMenus, MvsepEdits, SceneUndo, SceneClipboard, QGraphicsScene):
     """The graph's items, and the edits made to them. Each finished edit calls `commit` (see SceneUndo)."""
 
     nodes_changed = Signal()  # a node was added, moved or removed

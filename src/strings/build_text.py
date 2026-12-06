@@ -57,16 +57,16 @@ INPUT_FILE_NOT_FOUND = "{file} couldn't be found."
 NUMBERED_NAME = "{name} {number}"  # a default Output name already taken: "Song center 2"
 OUTPUT_NAME_TOO_LONG = 'Output "{output}" has a name too long for a file name.'
 OUTPUTS_CLASH = 'Outputs "{first}" and "{second}" would both be saved as {file}.'
-SEPARATE_NO_MODEL = "A {node} node has no model chosen."
-SEPARATE_MODEL_REMOVED = ("MVSEP no longer offers the model \"{model}\", and there's no saved result of it for "
-                          "{source}. Choose another model.")
-SEPARATE_OPTION_REMOVED = 'MVSEP no longer offers the {option} chosen for "{model}". Choose another.'
-SEPARATE_NO_CATALOG = ("MVSEP's list of models couldn't be loaded, so {source} can't be processed with "
-                       '"{model}". Check your internet connection.')
-SEPARATE_OUTPUT_GONE = '"{model}" no longer makes the {output} output connected to it.'
-SEPARATE_NO_KEY = "Using MVSEP needs your MVSEP API key. Enter it in File › Settings."
-SEPARATE_TOO_LONG = "{source} is longer than MVSEP's limit of {minutes} minutes a file."
-SEPARATE_TOO_BIG = "{source} would be larger than MVSEP's limit of {size} MB a file, as a 32-bit WAV."
+MVSEP_NO_MODEL = "A {node} node has no model chosen."
+MVSEP_MODEL_REMOVED = ("MVSEP no longer offers the model \"{model}\", and there's no saved result of it for "
+                       "{source}. Choose another model.")
+MVSEP_OPTION_REMOVED = 'MVSEP no longer offers the {option} chosen for "{model}". Choose another.'
+MVSEP_NO_CATALOG = ("MVSEP's list of models couldn't be loaded, so {source} can't be processed with "
+                    '"{model}". Check your internet connection.')
+MVSEP_OUTPUT_GONE = '"{model}" no longer makes the {output} output connected to it.'
+MVSEP_NO_KEY = "Using MVSEP needs your MVSEP API key. Enter it in File › Settings."
+MVSEP_TOO_LONG = "{source} is longer than MVSEP's limit of {minutes} minutes a file."
+MVSEP_TOO_BIG = "{source} would be larger than MVSEP's limit of {size} MB a file, as a 32-bit WAV."
 REPLACE_ONE = "This file already exists in the export folder:\n\n{files}\n\nReplace it?"
 REPLACE_MANY = "These files already exist in the export folder:\n\n{files}\n\nReplace them?"
 REPLACE_ITEM = "    {file}"

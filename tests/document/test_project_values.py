@@ -129,7 +129,7 @@ def test_rejects_unknown_algorithm():
         loads(project_text(nodes=[node]), ".")
 
 
-def test_separate_nodes_keep_their_model_options_and_outputs():
+def test_mvsep_nodes_keep_their_model_options_and_outputs():
     graph = Graph()
     node = graph.add_node("mvsep", 0, 0)
     for name, value in {"model": "40", "model_name": "BS Roformer", "add_opt1": "171", "add_opt3": "1"}.items():
@@ -144,7 +144,7 @@ def test_separate_nodes_keep_their_model_options_and_outputs():
 
 
 @pytest.mark.parametrize("outputs", [None, "x", [["a/b", "A"]], [["a", "A"], ["a", "B"]]])
-def test_rejects_invalid_separate_outputs(outputs):
+def test_rejects_invalid_mvsep_outputs(outputs):
     node = {"id": 1, "type": "mvsep", "x": 0, "y": 0, "values": {}}
     if outputs is not None:
         node["outputs"] = outputs

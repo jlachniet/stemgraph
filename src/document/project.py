@@ -12,8 +12,8 @@ A project file is UTF-8 JSON:
     }
 
 "settings" holds the project-wide settings (see graph.SETTINGS) that aren't on their defaults, and is left out
-when none are. MVSEP separations and alignments aren't kept in the file but on this computer, whichever project
-made them (see separation/store and alignment/alignments.py).
+when none are. MVSEP results and alignments aren't kept in the file but on this computer, whichever project
+made them (see mvsep/store and alignment/alignments.py).
 
 File paths in node values are stored relative to the project file where possible, so a project folder can be
 moved together with its audio. In memory they are always absolute.

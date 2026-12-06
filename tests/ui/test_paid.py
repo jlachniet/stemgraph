@@ -9,8 +9,8 @@ import soundfile
 
 from building.plan import PaidJob, Plan
 from document.graph import Graph
-from separation.mvsep import mvsep, web
-from separation.mvsep.models import resolve_outputs, values
+from mvsep.api import mvsep, web
+from mvsep.api.models import resolve_outputs, values
 from strings import build_text, mvsep_text
 from ui import dialogs, export, paid
 from ui.paid import PaidDialog
@@ -146,15 +146,15 @@ def separable(w: MainWindow, tmp_path, models) -> None:
     g = Graph()
     source = g.add_node("input", 0, 0)
     g.set_value(source.id, "file", str(path))
-    separate = g.add_node("mvsep", 200, 0)
+    mvsep_node = g.add_node("mvsep", 200, 0)
     model = models.model("40")
     for name, value in {"model": model.id, "model_name": model.name, **values(model, {})}.items():
-        g.set_value(separate.id, name, value)
-    g.set_outputs(separate.id, resolve_outputs(model, {}))
-    g.connect(source.id, 0, separate.id, 0)
+        g.set_value(mvsep_node.id, name, value)
+    g.set_outputs(mvsep_node.id, resolve_outputs(model, {}))
+    g.connect(source.id, 0, mvsep_node.id, 0)
     out = g.add_node("output", 400, 0)
     g.set_value(out.id, "name", "Vocals")
-    g.connect(separate.id, 0, out.id, 0)
+    g.connect(mvsep_node.id, 0, out.id, 0)
     w.view.set_graph(g, w.view.view_state())
 
 
@@ -170,7 +170,7 @@ def win(qapp, monkeypatch, tmp_path):
 
 
 def test_a_build_that_costs_credits_is_confirmed_first(win, tmp_path, models, monkeypatch, memory_keyring):
-    from separation.mvsep import credentials
+    from mvsep.api import credentials
     credentials.set_key("k" * 32)
     asked, started = [], []
     monkeypatch.setattr(paid, "confirm", lambda parent, plan, token: asked.append((plan.credits, token)) or False)
@@ -199,4 +199,4 @@ def test_a_build_without_an_api_key_says_where_to_enter_it(win, tmp_path, models
     monkeypatch.setattr(dialogs, "show_error", lambda parent, text: shown.append(text))
     separable(win, tmp_path, models)
     win.build()
-    assert build_text.SEPARATE_NO_KEY in shown[0]
+    assert build_text.MVSEP_NO_KEY in shown[0]

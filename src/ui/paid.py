@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QGridLayout, QLabel, QVBoxLayout
 
 from building.plan import Plan
-from separation.mvsep import models, mvsep, web
+from mvsep.api import models, mvsep, web
 from strings import mvsep_text
 from tasks import Task
 from theme import PAID

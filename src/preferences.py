@@ -4,11 +4,11 @@ from PySide6.QtCore import QSettings
 
 from document.field_values import SETTINGS
 from document.graph import Graph
-from separation.store.store import DEFAULT_LIMIT, LIMITS
+from mvsep.store.store import DEFAULT_LIMIT, LIMITS
 
 LAST_AUDIO_DIR_KEY = "last_audio_dir"  # QSettings key: folder the file picker last chose from
 NEW_PROJECT_KEY = "new_project/{name}"  # QSettings key: a project-wide setting new projects start with
-CACHE_LIMIT_KEY = "separation_cache_limit"  # QSettings key: the size limit of saved MVSEP results, in bytes
+CACHE_LIMIT_KEY = "mvsep_cache_limit"  # QSettings key: the size limit of saved MVSEP results, in bytes
 
 
 def app_settings() -> QSettings:
@@ -35,7 +35,7 @@ def set_new_project_setting(name: str, value: str) -> None:
 
 
 def cache_limit() -> int:
-    """The size limit of the saved MVSEP results, chosen in Settings (see separations.LIMITS): 0 for none."""
+    """The size limit of the saved MVSEP results, chosen in Settings (see store.LIMITS): 0 for none."""
     value = app_settings().value(CACHE_LIMIT_KEY, "")
     try:
         limit = int(value)

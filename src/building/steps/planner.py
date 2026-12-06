@@ -5,11 +5,11 @@ from pathlib import Path
 from alignment.alignments import AlignmentStore
 from building.actions import processing, write
 from building.names import channel_routing, channels_step_label, describe, export_name, pan_words, signed_db
-from building.plan import Plan, SeparateNode, Step, file_key
+from building.plan import MvsepNode, Plan, Step, file_key
 from building.recipes import Recipes
 from building.steps.align import AlignSteps
+from building.steps.mvsep_run import MvsepSteps
 from building.steps.order import prioritised
-from building.steps.separation import SeparationSteps
 from document.field_values import LEFT, PAN_RANGE, RATES, RIGHT, SETTINGS, SOXR_QUALITY
 from document.graph import Graph
 from document.node import Node
@@ -18,12 +18,12 @@ from strings import progress_text
 
 
 def plan_steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, names: dict[int, str],
-               separates: dict[int, SeparateNode], export: formats.Export, recipes: Recipes,
+               mvsep_nodes: dict[int, MvsepNode], export: formats.Export, recipes: Recipes,
                alignments: AlignmentStore | None) -> Plan:
     """The steps for a graph that passed the checks: what each Output needs, computed as late as possible, then
-    ordered so that separations start as early as they can (see prioritised). Each Output's audio is prepared as a
+    ordered so that MVSEP jobs start as early as they can (see prioritised). Each Output's audio is prepared as a
     float file; once all are, their levels are checked, then each is written in the export format."""
-    planner = StepPlanner(graph, feeds, file_info, separates, recipes, alignments)
+    planner = StepPlanner(graph, feeds, file_info, mvsep_nodes, recipes, alignments)
     steps, rate = planner.steps, planner.rate
     files = []
     prepared = []
@@ -51,22 +51,22 @@ def plan_steps(graph: Graph, outputs: list[Node], feeds: dict, file_info: dict, 
     return Plan(prioritised(steps), files, rate, export)
 
 
-class StepPlanner(SeparationSteps, AlignSteps):
+class StepPlanner(MvsepSteps, AlignSteps):
     """Adds the steps that compute node outputs to `steps`, each step only once however many things need it."""
 
-    def __init__(self, graph: Graph, feeds: dict, file_info: dict, separates: dict[int, SeparateNode],
+    def __init__(self, graph: Graph, feeds: dict, file_info: dict, mvsep_nodes: dict[int, MvsepNode],
                  recipes: Recipes, alignments: AlignmentStore | None) -> None:
         self.graph = graph
         self.feeds = feeds
         self.file_info = file_info
-        self.separates = separates
+        self.mvsep_nodes = mvsep_nodes
         self.recipes = recipes
         self.alignments = alignments
         self.steps: list[Step] = []
         self.done: set = set()  # store keys some step already produces
         self.subtracted: dict[tuple, tuple] = {}  # by (Subtract node id, minus input), the store key of what it takes
-        self.sent: set[str] = set()  # separation keys some step sends or picks up
-        self.collects: dict[int, tuple[Step, list]] = {}  # by Separate node id, its Collect step and what it loads
+        self.sent: set[str] = set()  # result keys some step sends or picks up
+        self.collects: dict[int, tuple[Step, list]] = {}  # by MVSEP node id, its Collect step and what it loads
         self.rate = RATES[graph.setting("rate")]
         resampling = graph.setting("resampling")
         self.quality = SOXR_QUALITY.get(resampling)  # None for exact resampling
@@ -86,7 +86,7 @@ class StepPlanner(SeparationSteps, AlignSteps):
             "match": self._require_match,
             "subtract": self._require_subtract,
             "mix": self._require_mix,
-            "mvsep": self._require_separation,
+            "mvsep": self._require_mvsep,
         }
 
     def require(self, node_id: int, output: int) -> tuple:

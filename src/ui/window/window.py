@@ -11,9 +11,9 @@ from alignment.alignments import AlignmentStore
 from canvas.view.view import EditorView
 from document.graph import Graph
 from document.project import EXTENSION, ViewState, snapshot
+from mvsep.api.catalog import data_folder
+from mvsep.store.store import ResultStore
 from preferences import cache_limit, new_graph
-from separation.mvsep.catalog import data_folder
-from separation.store.store import SeparationStore
 from strings import app_text, file_text
 from trash import move_to_trash
 from ui import dialogs
@@ -29,9 +29,9 @@ from ui.window.menus import Menus
 from ui.window.recent import MAX_RECENT, RecentFiles
 
 
-def separation_store() -> SeparationStore:
-    """The per-user store of MVSEP separations made on this computer (see separation/store)."""
-    return SeparationStore(os.path.join(data_folder(), "separations"), move_to_trash, cache_limit())
+def result_store() -> ResultStore:
+    """The per-user store of MVSEP results made on this computer (see mvsep/store)."""
+    return ResultStore(os.path.join(data_folder(), "mvsep_results"), move_to_trash, cache_limit())
 
 
 def alignment_store() -> AlignmentStore:
@@ -46,7 +46,7 @@ class MainWindow(ProjectFiles, Menus, RecentFiles, BuildCommand, QMainWindow):
         super().__init__()
         self.panel: Panel | None = None  # the start, About or Project Settings panel, while one is open
         self.path: str | None = None  # the open project file; None while untitled
-        self.store = separation_store()  # the MVSEP separations made on this computer
+        self.store = result_store()  # the MVSEP results made on this computer
         self.alignments = alignment_store()  # and the alignments builds found
         # Tidying, and keeping the store within its limit, moves files: not something to wait for.
         threading.Thread(target=self.store.upkeep, daemon=True).start()

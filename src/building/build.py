@@ -11,15 +11,15 @@ import os
 from pathlib import Path
 
 from alignment.alignments import AlignmentStore
+from building.mvsep_checks import check_mvsep_nodes
 from building.names import export_name, input_name, output_feeds, output_names
 from building.plan import BuildProblems, Plan, file_key
 from building.recipes import Recipes
-from building.separate_checks import check_separates
 from building.steps.planner import plan_steps
 from document.graph import Graph
 from document.node import Node
 from dsp import audio, formats
-from separation.store.store import SeparationStore
+from mvsep.store.store import ResultStore
 from strings import build_text, file_text
 
 MAX_FILE_NAME = 255  # characters, including the extension
@@ -42,15 +42,15 @@ def _needed(graph: Graph, outputs: list[Node]) -> tuple[set[int], set[tuple[int,
     return nodes, ports
 
 
-def make_plan(graph: Graph, catalog=None, cache: SeparationStore | None = None, has_key: bool = False,
+def make_plan(graph: Graph, catalog=None, cache: ResultStore | None = None, has_key: bool = False,
               export: formats.Export | None = None, alignments: AlignmentStore | None = None) -> Plan:
     """Check the graph and list the steps to build the Outputs chosen to be built, in the format `export`
     (formats.DEFAULT if None). Raises BuildProblems listing everything that's wrong.
 
-    Reads the header of each audio file used, to check it. For Separate nodes, `catalog` is MVSEP's list of models
-    (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the separations made on this
-    computer and `has_key` whether an MVSEP API key is saved; separating an Input's audio also reads the whole file,
-    to tell whether it has been separated before.
+    Reads the header of each audio file used, to check it. For MVSEP nodes, `catalog` is MVSEP's list of models
+    (see catalog.Catalog: `models`, None while unknown, and `model(id)`), `cache` the results made on this
+    computer and `has_key` whether an MVSEP API key is saved; processing an Input's audio with MVSEP also reads the
+    whole file, to tell whether it has been processed before.
 
     `alignments` are the alignments found on this computer: one found before is applied again rather than searched
     for, and each one the build uses is added (see alignment/alignments.py). Telling whether one was found before
@@ -68,17 +68,17 @@ def make_plan(graph: Graph, catalog=None, cache: SeparationStore | None = None, 
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
     problems = _connection_problems(graph, needed, needed_ports, feeds, names)
     file_info = _read_inputs(graph, needed, problems)
-    separates, paid = check_separates(graph, needed, needed_ports, feeds, file_info, catalog, cache, has_key,
+    mvsep_nodes, paid = check_mvsep_nodes(graph, needed, needed_ports, feeds, file_info, catalog, cache, has_key,
                                        problems)
     problems += _name_problems(outputs, names, export)
     if problems:
         raise BuildProblems(problems)
-    plan = plan_steps(graph, outputs, feeds, file_info, names, separates, export, Recipes(graph, feeds, file_info),
+    plan = plan_steps(graph, outputs, feeds, file_info, names, mvsep_nodes, export, Recipes(graph, feeds, file_info),
                       alignments)
     plan.paid = paid
     plan.cache = cache
     plan.alignments = alignments
-    plan.separations = {node_id: separate.key for node_id, separate in separates.items()}
+    plan.result_keys = {node_id: mvsep_node.key for node_id, mvsep_node in mvsep_nodes.items()}
     return plan
 
 

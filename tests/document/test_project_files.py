@@ -42,7 +42,7 @@ def test_round_trip(tmp_path):
     assert snapshot(loaded) == snapshot(graph)
     assert view == ViewState(1.5, 12.5, -48)
     data = json.loads(open(path, encoding="utf-8").read())  # plain JSON
-    assert data["format"] == FORMAT and "separations" not in data and "alignments" not in data
+    assert data["format"] == FORMAT and "mvsep_results" not in data and "alignments" not in data
 
 
 def test_an_output_left_out_of_builds_stays_left_out(tmp_path):
