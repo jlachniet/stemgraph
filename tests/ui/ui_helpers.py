@@ -1,5 +1,6 @@
 """Helpers the window and panel tests share: projects to open, prompts' answers, keys and nodes."""
 
+import time
 
 import numpy as np
 import soundfile
@@ -50,6 +51,15 @@ def focused():
 
 def press(key, modifier=Qt.NoModifier) -> None:
     QTest.keyClick(focused(), key, modifier)
+
+
+def wait_until(condition, timeout: float = 5.0) -> None:
+    """Process events until `condition()` holds, such as a background task having finished."""
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "timed out"
+        QApplication.processEvents()
+        time.sleep(0.01)
 
 
 def buildable(w: MainWindow, tmp_path, name: str = "Vocals") -> None:

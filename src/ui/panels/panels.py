@@ -14,6 +14,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication, QFrame, QGraphicsDropShadowEffect, QLabel, QPushButton, QWidget
 
 from theme import (
+    DISABLED_TEXT,
     FIELD_BACKGROUND,
     FIELD_BORDER,
     FIELD_BORDER_ACTIVE,
@@ -51,6 +52,7 @@ QPushButton#ok {{
     border: 1px solid {FIELD_BORDER}; border-radius: 4px; padding: 4px 20px; outline: none;
 }}
 QPushButton#ok:hover, QPushButton#ok:focus {{ border-color: {FIELD_BORDER_ACTIVE}; }}
+QPushButton#ok:disabled {{ color: {DISABLED_TEXT}; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: {SCROLL_BAR_WIDTH}px; margin: 0; }}

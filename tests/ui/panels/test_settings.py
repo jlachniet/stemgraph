@@ -1,50 +1,16 @@
 import os
 import shutil
-import time
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
 
 import preferences
-from mvsep.api import credentials, mvsep, web
 from mvsep.store import store
 from store_helpers import KEY_A, KEY_B, download
 from strings import canvas_text, settings_text
 from ui import dialogs
 from ui.panels.settings import SettingsPanel
-from ui_helpers import focused, press
-
-
-def wait_until(condition, timeout: float = 5.0) -> None:
-    end = time.monotonic() + timeout
-    while not condition():
-        assert time.monotonic() < end, "timed out"
-        QApplication.processEvents()
-        time.sleep(0.01)
-
-
-@pytest.fixture
-def account(monkeypatch):
-    """What mvsep.account answers: an Account, or an exception to raise."""
-    answer = {"value": mvsep.Account("julian", 120, True)}
-
-    def fake(key, cancelled=None):
-        if isinstance(answer["value"], Exception):
-            raise answer["value"]
-        return answer["value"]
-
-    monkeypatch.setattr(mvsep, "account", fake)
-    return answer
-
-
-@pytest.fixture
-def key_panel(win, account):
-    win.activateWindow()
-    action = next(a for a in win.menuBar().actions()[0].menu().actions() if a.text() == canvas_text.MENU_SETTINGS)
-    action.trigger()
-    QApplication.processEvents()
-    return win.panel
+from ui_helpers import focused, press, wait_until
 
 
 def test_preferences_come_before_project_settings_in_the_file_menu(win):
@@ -58,7 +24,10 @@ def test_settings_panel_without_a_key(key_panel):
     assert focused() is key_panel.fields["rate"]
     assert key_panel.key_field.echoMode() == key_panel.key_field.EchoMode.Password
     assert key_panel.key_field.placeholderText() == settings_text.API_KEY_PLACEHOLDER
-    assert not key_panel.save_button.isEnabled() and not key_panel.remove_button.isEnabled()
+    assert key_panel.account_button.text() == settings_text.MVSEP_LOG_IN
+    assert not key_panel.account_button.isEnabled() and not key_panel.status.isVisible()
+    key_panel.key_field.setText("0123456789abcdef")
+    assert key_panel.account_button.isEnabled()
 
 
 def test_settings_panel_tab_order(key_panel):
@@ -178,47 +147,3 @@ def test_a_new_project_setting_that_isnt_a_choice_counts_as_the_default():
     preferences.app_settings().setValue(preferences.NEW_PROJECT_KEY.format(name="resampling"), "nonsense")
     graph = preferences.new_graph()
     assert graph.setting("rate") == "48000" and graph.setting("resampling") == ""
-
-
-def test_saving_a_key_checks_it_and_shows_the_account(key_panel):
-    key_panel.key_field.setText("  0123456789abcdef  ")
-    key_panel.save_button.click()
-    wait_until(lambda: key_panel.task is None)
-    assert credentials.get_key() == "0123456789abcdef"
-    assert key_panel.key_field.text() == ""  # never shown again
-    assert key_panel.key_field.placeholderText() == settings_text.API_KEY_SAVED_PLACEHOLDER.format(hint="cdef")
-    assert key_panel.status.text() == settings_text.API_KEY_ACCOUNT.format(name="julian", credits=120,
-                                                                     premium=settings_text.PREMIUM_ON)
-    assert key_panel.remove_button.isEnabled()
-
-
-def test_a_key_mvsep_turns_down_is_not_saved(key_panel, account):
-    account["value"] = web.AuthError("bad key")
-    key_panel.key_field.setText("wrong")
-    key_panel.save_button.click()
-    wait_until(lambda: key_panel.task is None)
-    assert credentials.get_key() is None
-    assert key_panel.status.text() == "bad key"
-
-
-def test_a_key_that_cant_be_checked_is_saved_anyway(key_panel, account):
-    account["value"] = web.NetworkError("offline")
-    key_panel.key_field.setText("0123456789abcdef")
-    key_panel.save_button.click()
-    wait_until(lambda: key_panel.task is None)
-    assert credentials.get_key() == "0123456789abcdef"
-    assert key_panel.status.text() == settings_text.API_KEY_SAVED_UNCHECKED.format(reason="offline")
-
-
-def test_a_saved_key_shows_its_account_and_can_be_removed(win, account):
-    credentials.set_key("0123456789abcdef")
-    account["value"] = mvsep.Account("", 3, False)
-    win.show_settings()
-    panel = win.panel
-    wait_until(lambda: panel.task is None)
-    no_name = settings_text.API_KEY_ACCOUNT_NO_NAME.format(credits=3, premium=settings_text.PREMIUM_OFF)
-    assert panel.status.text() == no_name
-    panel.remove_button.click()
-    assert credentials.get_key() is None
-    assert panel.key_field.placeholderText() == settings_text.API_KEY_PLACEHOLDER
-    assert panel.status.text() == settings_text.API_KEY_REMOVED

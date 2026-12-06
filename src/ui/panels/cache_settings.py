@@ -30,10 +30,8 @@ def cache_limit_choices() -> tuple:
 class CacheSettings:
     """For SettingsPanel: the MVSEP cache, its size limit, and moving results to the Recycle Bin."""
 
-    def _add_cache_section(self) -> None:
+    def _add_cache_rows(self) -> None:
         """The MVSEP cache: its size limit, and buttons to open or clear it."""
-        self._add_full_width(QLabel(settings_text.CACHE_SETTINGS_HEADING), indent=0)
-        self._add_gap(8)
         limit = cache_limit()
         self.limit_field = choice_field("cache_limit", cache_limit_choices(),
                                         "" if limit == DEFAULT_LIMIT else str(limit), mark_default=True)
