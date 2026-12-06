@@ -1,4 +1,5 @@
 import os
+from collections.abc import Iterator
 
 # Draw windows offscreen so the Qt tests don't flash windows up or need a display. Set before Qt is imported.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,8 +16,12 @@ QStandardPaths.setTestModeEnabled(True)
 
 
 @pytest.fixture(scope="session")
-def qapp() -> QApplication:
-    return QApplication.instance() or QApplication([])
+def qapp() -> Iterator[QApplication]:
+    app = QApplication.instance() or QApplication([])
+    yield app
+    # Copied nodes left on the offscreen platform's clipboard are freed after Python has shut down, which crashes the
+    # process, so pytest exits with an error though every test passed.
+    app.clipboard().clear()
 
 
 @pytest.fixture(autouse=True)
