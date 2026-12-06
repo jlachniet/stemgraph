@@ -1,0 +1,81 @@
+# Lints and tests every push and pull request, and builds the Windows installer from every push to main.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request makes an unfinished run pointless
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.15"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Neither needs the app's own requirements: pylint only checks file lengths (see pyproject.toml)
+      - run: python -m pip install ruff pylint
+      - run: ruff check .
+      - run: pylint src tests
+
+  test:
+    # The app is Windows-only, so its tests run where it does
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  installer:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test]
+    runs-on: windows-latest
+    env:
+      INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+      INNO_SETUP_SHA256: 9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      # The runner images don't reliably come with Inno Setup, and the latest is 7, which packaging/stemgraph.iss
+      # isn't written for. It goes on PATH ahead of any copy the image has, which packaging/build.py would find first.
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP innosetup.exe
+          Invoke-WebRequest $env:INNO_SETUP_URL -OutFile $installer
+          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $env:INNO_SETUP_SHA256) {
+            throw "The Inno Setup installer isn't the one expected"
+          }
+          $setup = Start-Process $installer -Wait -PassThru `
+            -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER'
+          if ($setup.ExitCode -ne 0) { throw "Inno Setup's installer failed with exit code $($setup.ExitCode)" }
+          Add-Content $env:GITHUB_PATH (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6')
+      - run: python -m pip install -r requirements-build.txt
+      - run: python packaging/build.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stemgraph-windows-installer
+          path: dist/stemgraph-*-windows-x64-setup.exe
+          if-no-files-found: error
+          # Not a release: only recent builds are worth keeping
+          retention-days: 14
