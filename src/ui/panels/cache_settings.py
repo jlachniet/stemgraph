@@ -82,9 +82,7 @@ class CacheSettings:
         limit = int(value) if value else DEFAULT_LIMIT
         would = self.store.would_evict(limit)
         if would.count:
-            template = settings_text.CACHE_LIMIT_CONFIRM_ONE if would.count == 1 else settings_text.CACHE_LIMIT_CONFIRM
-            text = template.format(count=would.count, size=gigabytes(would.size))
-            if not dialogs.ask_to_move_to_trash(self.window_, text, settings_text.CACHE_LIMIT_BUTTON):
+            if not self._confirm_delete(would):
                 previous = self.store.limit
                 self.limit_field.blockSignals(True)
                 self.limit_field.setCurrentIndex(
@@ -95,9 +93,16 @@ class CacheSettings:
         self.store.limit = limit
         self._evicted(self.store.enforce())
 
+    def _confirm_delete(self, results) -> bool:
+        """Ask before moving `results` (a count and size) to the Recycle Bin."""
+        template = settings_text.CACHE_DELETE_CONFIRM_ONE if results.count == 1 else settings_text.CACHE_DELETE_CONFIRM
+        text = template.format(count=results.count, size=gigabytes(results.size))
+        return dialogs.ask_to_move_to_trash(self.window_, text, settings_text.CACHE_DELETE_BUTTON)
+
     def _evicted(self, evicted) -> None:
         if evicted.failed:
-            dialogs.show_error(self.window_, settings_text.CACHE_EVICT_FAILED.format(count=evicted.failed))
+            template = settings_text.CACHE_EVICT_FAILED_ONE if evicted.failed == 1 else settings_text.CACHE_EVICT_FAILED
+            dialogs.show_error(self.window_, template.format(count=evicted.failed))
         if evicted.count or evicted.failed:
             self._count()
 
@@ -109,9 +114,6 @@ class CacheSettings:
         usage = self.counted
         if not usage or not usage.count:
             return
-        text = settings_text.CACHE_CLEAR_CONFIRM.format(count=usage.count, size=gigabytes(usage.size))
-        if usage.credits:
-            text += settings_text.CACHE_CLEAR_CONFIRM_CREDITS.format(credits=usage.credits)
-        if dialogs.ask_to_move_to_trash(self.window_, text, settings_text.CACHE_CLEAR_BUTTON):
+        if self._confirm_delete(usage):
             self._evicted(self.store.clear())
             self._count()

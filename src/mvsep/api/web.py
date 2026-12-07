@@ -79,7 +79,7 @@ def get(url: str, query: dict | None = None, accept: str = "application/json") -
     except urllib.error.HTTPError as error:
         body = error.read()
         if is_transient(error.code):
-            raise NetworkError(mvsep_text.MVSEP_UNAVAILABLE.format(status=error.code)) from None
+            raise NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
         raise refusal(error.code, body) from None
     except (urllib.error.URLError, OSError, http.client.HTTPException):
         raise NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
@@ -107,7 +107,7 @@ def refusal(status: int, body: bytes) -> MvsepError:
     message = refusal_reason(data)
     lowered = message.lower()
     if status in (401, 403) or "invalid token" in lowered or "incorrect credentials" in lowered:
-        return AuthError(mvsep_text.MVSEP_BAD_KEY.format(url=KEY_URL))
+        return AuthError(mvsep_text.MVSEP_BAD_KEY)
     return ServiceError(mvsep_text.MVSEP_REFUSED.format(reason=message or status))
 
 

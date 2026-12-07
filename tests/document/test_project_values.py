@@ -74,9 +74,9 @@ def test_align_choices_round_trip_and_defaults_are_not_saved():
     graph.set_value(align.id, "alignment", "drift")
     graph.set_value(align.id, "drift", "exhaustive")
     graph.set_value(align.id, "whiten", "")  # checked: not saved
-    graph.set_value(align.id, "polarity", "keep")
+    graph.set_value(align.id, "polarity", "preserve")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].values == {"alignment": "drift", "drift": "exhaustive", "polarity": "keep"}
+    assert loaded.nodes[align.id].values == {"alignment": "drift", "drift": "exhaustive", "polarity": "preserve"}
     assert loaded.nodes[align.id].choice("drift") == "exhaustive" and loaded.nodes[align.id].is_on("whiten")
     graph.set_value(align.id, "alignment", "correlation")
     graph.set_value(align.id, "precision", "whole_sample")

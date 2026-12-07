@@ -58,10 +58,6 @@ class ClipDialog(QDialog):
             intro = build_text.CLIP_ONE if len(peaks) == 1 else build_text.CLIP_MANY
         layout.addWidget(QLabel(intro))
         layout.addWidget(self._list(peaks))
-        if floating:
-            note = QLabel(build_text.CLIP_FLOAT_NOTE)
-            note.setWordWrap(True)
-            layout.addWidget(note)
 
         row = QHBoxLayout()
         row.setSpacing(8)

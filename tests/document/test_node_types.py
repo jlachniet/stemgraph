@@ -108,8 +108,8 @@ def test_align_has_reference_and_audio_inputs_and_its_choices():
     assert align.shown_fields() == ("alignment", "precision", "whiten", "polarity", "match_level")
     with pytest.raises(ValueError):
         graph.set_value(align.id, "whiten", "yes")
-    graph.set_value(align.id, "polarity", "keep")
-    assert align.choice("polarity") == "keep"
+    graph.set_value(align.id, "polarity", "preserve")
+    assert align.choice("polarity") == "preserve"
     with pytest.raises(ValueError):
         graph.set_value(align.id, "alignment", "mid_side")  # the split's choices aren't the align's
     with pytest.raises(ValueError):
@@ -124,13 +124,13 @@ def test_choosing_auto_resets_and_hides_the_alignment_settings():
     graph.set_value(align.id, "alignment", "drift")
     graph.set_value(align.id, "drift", "exhaustive")
     graph.set_value(align.id, "whiten", "off")
-    graph.set_value(align.id, "polarity", "keep")
+    graph.set_value(align.id, "polarity", "preserve")
     graph.set_value(align.id, "alignment", "")
     assert align.values == {"alignment": ""} and align.shown_fields() == ("alignment", "match_level")
     graph.set_value(align.id, "alignment", "drift")  # shows the settings Auto was using
     assert align.shown_fields() == ("alignment", "drift", "whiten", "polarity", "match_level")
     assert align.choice("drift") == "" and align.is_on("whiten")
-    align.values.update(alignment="", drift="exhaustive", whiten="off", polarity="keep")  # hidden: not in effect
+    align.values.update(alignment="", drift="exhaustive", whiten="off", polarity="preserve")  # hidden: not in effect
     assert align.choice("drift") == "" and align.is_on("whiten") and align.choice("polarity") == ""
     assert align.shown_fields() == ("alignment", "match_level")
 
@@ -154,7 +154,7 @@ def test_subtract_aligns_first_unless_unchecked_which_hides_the_algorithm():
     with pytest.raises(ValueError):
         graph.set_value(subtract.id, "align", "yes")
     with pytest.raises(ValueError):
-        graph.set_value(subtract.id, "polarity", "keep")  # always matched
+        graph.set_value(subtract.id, "polarity", "preserve")  # always matched
 
 
 def test_subtract_matches_the_level_unless_unchecked_which_hides_nothing():

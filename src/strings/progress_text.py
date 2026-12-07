@@ -63,7 +63,7 @@ SOURCE_ALIGNED = "{source} aligned"  # an Align's output, as a source: "Vocals a
 # them, "Song − Vocals − 3 more".
 SOURCE_SUBTRACTED = "{source} − {minus}"
 SUBTRACT_MORE = "{source} − {count} more"
-SOURCE_MATCHED = "{source} matched"  # a Match Level's output, as a source: "Vocals matched"
+SOURCE_MATCHED = "{source} level matched"  # a Match Level's output, as a source: "Vocals level matched"
 # A Mix's output, as a source, built up from its sources: "Drums + Bass", and past MIX_NAMED_SOURCES of them,
 # "Drums + Bass + 4 more".
 MIX_ADDED = "{mix} + {source}"

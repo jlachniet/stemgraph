@@ -59,14 +59,12 @@ def test_pending_jobs_are_remembered(tmp_path):
     assert store.pending(KEY_A) is None
 
 
-def test_credits_are_recorded_and_counted(tmp_path):
+def test_results_are_counted(tmp_path):
     store = ResultStore(str(tmp_path / "store"))
     download(store, KEY_A, {"vocals": "Vocals"})
     download(store, KEY_B, {"vocals": "Vocals"})
-    store.set_credits(KEY_A, 25)
-    assert store.get(KEY_A).credits == 25
     usage = store.usage()
-    assert usage.count == 2 and usage.credits == 25 and usage.size > 0
+    assert usage.count == 2 and usage.size > 0
 
 
 def filled(tmp_path, limit: int, trash=None) -> ResultStore:

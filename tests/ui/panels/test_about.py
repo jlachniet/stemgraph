@@ -50,10 +50,9 @@ def test_about_replaces_start_panel(start, win):
     assert not start.isVisible()
 
 
-def test_credits_link_to_license_and_github():
+def test_credits_link_to_license():
     assert about.LICENSE_URL in about.credits_html()
     assert app_text.LICENSE_NAME in about.credits_html()
-    assert f'"{about.GITHUB_URL}"' in about.credits_html()
 
 
 def test_every_third_party_field_has_a_url():
@@ -61,15 +60,13 @@ def test_every_third_party_field_has_a_url():
         about.third_party_html(text)  # raises KeyError for a field without a URL
 
 
-def test_enter_on_credits_links_opens_them(start, monkeypatch):
+def test_enter_on_credits_link_opens_it(start, monkeypatch):
     opened = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
-    press(Qt.Key_Backtab)  # backwards: the last link first
+    press(Qt.Key_Backtab)
     assert focused() is start.credits
     press(Qt.Key_Return)
-    press(Qt.Key_Backtab)
-    press(Qt.Key_Return)
-    assert opened == [about.GITHUB_URL, about.LICENSE_URL]
+    assert opened == [about.LICENSE_URL]
 
 
 def test_tab_visits_each_link_in_about(win, monkeypatch):
@@ -77,10 +74,10 @@ def test_tab_visits_each_link_in_about(win, monkeypatch):
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
     win.activateWindow()
     win.show_about()
-    for _ in range(2 + len(about.THIRD_PARTY_URLS)):
+    for _ in range(1 + len(about.THIRD_PARTY_URLS)):
         press(Qt.Key_Tab)
         press(Qt.Key_Return)
-    assert opened == [about.LICENSE_URL, about.GITHUB_URL, *about.THIRD_PARTY_URLS.values()]
+    assert opened == [about.LICENSE_URL, *about.THIRD_PARTY_URLS.values()]
     press(Qt.Key_Tab)
     assert focused() is win.panel.ok
 

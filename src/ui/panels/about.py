@@ -78,7 +78,7 @@ MIN_SCROLL_HEIGHT = 64  # the About credits never shrink below this, however sho
 
 def credits_html() -> str:
     license = link(LICENSE_URL) + html.escape(app_text.LICENSE_NAME) + "</a>"
-    return html.escape(app_text.CREDITS, quote=False).format(license=license, github=link(GITHUB_URL), end="</a>")
+    return html.escape(app_text.CREDITS, quote=False).format(license=license)
 
 
 def third_party_html(text: str) -> str:

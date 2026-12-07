@@ -56,28 +56,28 @@ def _kbps(values: tuple[int, ...]) -> tuple[tuple[str, str, str], ...]:
 #   (https://wiki.xiph.org/Opus_Recommended_Settings).
 OPTIONS = {
     "wav_depth": Option(build_text.DEPTH_CAPTION, (
-        (DEPTH_16, build_text.DEPTH_16_LABEL, build_text.DEPTH_16_TIP),
-        (DEPTH_24, build_text.DEPTH_24_LABEL, build_text.DEPTH_24_TIP),
-        (DEPTH_FLOAT, build_text.DEPTH_FLOAT_LABEL, build_text.DEPTH_FLOAT_TIP),
+        (DEPTH_16, build_text.DEPTH_16_LABEL, ""),
+        (DEPTH_24, build_text.DEPTH_24_LABEL, ""),
+        (DEPTH_FLOAT, build_text.DEPTH_FLOAT_LABEL, ""),
     ), DEPTH_16),
     "flac_depth": Option(build_text.DEPTH_CAPTION, (
-        (DEPTH_16, build_text.DEPTH_16_LABEL, build_text.DEPTH_16_TIP),
-        (DEPTH_24, build_text.DEPTH_24_LABEL, build_text.DEPTH_24_TIP),
+        (DEPTH_16, build_text.DEPTH_16_LABEL, ""),
+        (DEPTH_24, build_text.DEPTH_24_LABEL, ""),
     ), DEPTH_16),
     "flac_level": Option(build_text.FLAC_LEVEL_CAPTION, tuple(
-        (str(level), build_text.FLAC_LEVELS.get(level, str(level)), build_text.FLAC_LEVEL_TIP) for level in range(9)
+        (str(level), build_text.FLAC_LEVELS.get(level, str(level)), "") for level in range(9)
     ), "5"),
     "mp3_mode": Option(build_text.BITRATE_MODE_CAPTION, (
-        (CONSTANT, build_text.BITRATE_CONSTANT, build_text.BITRATE_CONSTANT_TIP),
-        (VARIABLE, build_text.BITRATE_VARIABLE, build_text.BITRATE_VARIABLE_TIP),
+        (CONSTANT, build_text.BITRATE_CONSTANT, ""),
+        (VARIABLE, build_text.BITRATE_VARIABLE, ""),
     ), VARIABLE),
     "mp3_bitrate": Option(build_text.BITRATE_CAPTION, _kbps((128, 160, 192, 256, 320)), "320"),
     "mp3_quality": Option(build_text.QUALITY_CAPTION, tuple(
-        (str(level), build_text.MP3_QUALITY.format(level=level, kbps=kbps), build_text.MP3_QUALITY_TIP)
+        (str(level), build_text.MP3_QUALITY.format(level=level, kbps=kbps), "")
         for level, kbps in enumerate((245, 225, 190, 175, 165, 130, 115))
     ), "2"),
     "vorbis_quality": Option(build_text.QUALITY_CAPTION, tuple(
-        (str(level), build_text.VORBIS_QUALITY.format(level=level, kbps=kbps), build_text.VORBIS_QUALITY_TIP)
+        (str(level), build_text.VORBIS_QUALITY.format(level=level, kbps=kbps), "")
         for level, kbps in enumerate((64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 500))
     ), "6"),
     "opus_bitrate": Option(build_text.BITRATE_CAPTION, _kbps((64, 96, 128, 160, 192, 256)), "128"),
@@ -87,19 +87,18 @@ OPTIONS = {
 @dataclass(frozen=True)
 class Format:
     label: str
-    tip: str
     extension: str
     options: tuple[str, ...]  # its OPTIONS, top to bottom
 
 
 FORMATS = {
-    WAV: Format(build_text.FORMAT_WAV, build_text.FORMAT_WAV_TIP, ".wav", ("wav_depth",)),
-    FLAC: Format(build_text.FORMAT_FLAC, build_text.FORMAT_FLAC_TIP, ".flac", ("flac_depth", "flac_level")),
-    MP3: Format(build_text.FORMAT_MP3, build_text.FORMAT_MP3_TIP, ".mp3", ("mp3_mode", "mp3_bitrate", "mp3_quality")),
-    VORBIS: Format(build_text.FORMAT_VORBIS, build_text.FORMAT_VORBIS_TIP, ".ogg", ("vorbis_quality",)),
-    OPUS: Format(build_text.FORMAT_OPUS, build_text.FORMAT_OPUS_TIP, ".opus", ("opus_bitrate",)),
+    WAV: Format(build_text.FORMAT_WAV, ".wav", ("wav_depth",)),
+    FLAC: Format(build_text.FORMAT_FLAC, ".flac", ("flac_depth", "flac_level")),
+    MP3: Format(build_text.FORMAT_MP3, ".mp3", ("mp3_mode", "mp3_bitrate", "mp3_quality")),
+    VORBIS: Format(build_text.FORMAT_VORBIS, ".ogg", ("vorbis_quality",)),
+    OPUS: Format(build_text.FORMAT_OPUS, ".opus", ("opus_bitrate",)),
 }
-FORMAT_CHOICES = tuple((key, f.label, f.tip) for key, f in FORMATS.items())  # as Option.choices
+FORMAT_CHOICES = tuple((key, f.label, "") for key, f in FORMATS.items())  # as Option.choices
 # Options shown only while another is on one of its choices: by option, the option and the choices that show it.
 SHOWN_ON = {"mp3_bitrate": ("mp3_mode", (CONSTANT,)), "mp3_quality": ("mp3_mode", (VARIABLE,))}
 

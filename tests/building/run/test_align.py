@@ -54,7 +54,7 @@ def test_build_aligns_audio_to_the_reference(tmp_path, algorithm, whiten, lag):
     assert (plan.INFO, f"Moved Stem {moved} by {abs(lag)} samples ({ms:.3f} ms).") in lines
 
 
-@pytest.mark.parametrize("polarity, inverted", [("", True), ("keep", False)])
+@pytest.mark.parametrize("polarity, inverted", [("", True), ("preserve", False)])
 def test_align_matches_polarity_unless_told_to_keep_it(tmp_path, polarity, inverted):
     out = tmp_path / "out"
     out.mkdir()

@@ -52,7 +52,7 @@ def test_matched_outputs_are_named_after_their_audio(tmp_path):
     g = Graph()
     stem = add_input(g, "Vocals", tone(tmp_path / "vocals.wav"))
     add_output(g, "", add_match(g, add_input(g, "Song", tone(tmp_path / "song.wav")), stem))
-    assert list(names.output_names(g).values()) == ["Vocals matched"]
+    assert list(names.output_names(g).values()) == ["Vocals level matched"]
 
 
 def test_unconnected_match_level_inputs_are_named(tmp_path):

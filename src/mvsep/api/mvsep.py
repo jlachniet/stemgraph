@@ -32,7 +32,7 @@ def _get_json(path: str, query: dict | None = None) -> dict | list:
     try:
         data = json.loads(body)
     except ValueError:
-        raise web.NetworkError(mvsep_text.MVSEP_BAD_REPLY) from None
+        raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
     if isinstance(data, dict) and data.get("success") is False:
         raise web.refusal(200, body)
     return data
@@ -42,7 +42,7 @@ def fetch_catalog() -> list:
     """MVSEP's list of algorithms, as it sends it (see parse_catalog). Retries passing problems."""
     data = web.retrying(lambda: _get_json(ALGORITHMS_PATH))
     if not isinstance(data, list):
-        raise web.NetworkError(mvsep_text.MVSEP_BAD_REPLY)
+        raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)
     return data
 
 
@@ -64,7 +64,7 @@ def account(token: str, cancelled: Callable[[], bool] | None = None) -> Account:
             raise ValueError
         return Account(str(user.get("name") or ""), int(float(credits)), bool(int(premium)))
     except (KeyError, TypeError, ValueError):
-        raise web.ServiceError(mvsep_text.MVSEP_BAD_REPLY) from None
+        raise web.ServiceError(mvsep_text.MVSEP_UNREACHABLE) from None
 
 
 def history(token: str, limit: int = 20, cancelled: Callable[[], bool] | None = None) -> list[dict]:
@@ -130,7 +130,7 @@ def _job_hash(status: int, body: bytes) -> str:
     """The job's hash in MVSEP's reply to a new result. Raises NetworkError if MVSEP turned the request away
     unseen, MaybeCharged if it can't tell whether a job started, and ServiceError if MVSEP refused it."""
     if status == 429:  # turned away before being looked at
-        raise web.NetworkError(mvsep_text.MVSEP_UNAVAILABLE.format(status=status))
+        raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)
     if status >= 500:
         raise web.MaybeCharged(mvsep_text.MVSEP_MAYBE_CHARGED)
     try:
@@ -168,9 +168,9 @@ def status(job: str, cancelled: Callable[[], bool] | None = None) -> Status:
         try:
             data = json.loads(body)
         except ValueError:
-            raise web.NetworkError(mvsep_text.MVSEP_BAD_REPLY) from None
+            raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
         if not isinstance(data, dict):
-            raise web.NetworkError(mvsep_text.MVSEP_BAD_REPLY)
+            raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)
         details = data.get("data") if isinstance(data.get("data"), dict) else {}
         state = str(data.get("status") or (NOT_FOUND if data.get("success") is False else ""))
         queue = details.get("current_order")
@@ -192,7 +192,7 @@ def output_key(file: dict) -> str | None:
 def download(url: str, path: str, cancelled: Callable[[], bool] | None = None) -> None:
     """Download a result file to `path`. Retries passing problems, starting over each time."""
     if not web.trusted(url):
-        raise web.ServiceError(mvsep_text.MVSEP_BAD_REPLY)
+        raise web.ServiceError(mvsep_text.MVSEP_UNREACHABLE)
 
     def attempt() -> None:
         request = urllib.request.Request(url, headers={"User-Agent": web.USER_AGENT})
@@ -211,7 +211,7 @@ def download(url: str, path: str, cancelled: Callable[[], bool] | None = None) -
                     raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)
         except urllib.error.HTTPError as error:
             if web.is_transient(error.code):
-                raise web.NetworkError(mvsep_text.MVSEP_UNAVAILABLE.format(status=error.code)) from None
+                raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
             raise web.ServiceError(mvsep_text.MVSEP_DOWNLOAD_GONE) from None
         except (TimeoutError, urllib.error.URLError, http.client.HTTPException, ConnectionError):
             raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None

@@ -22,7 +22,6 @@ class Usage:
 
     count: int = 0              # results
     size: int = 0               # bytes
-    credits: int = 0            # what those whose cost is known cost
 
 
 @dataclass
@@ -107,12 +106,9 @@ class StoreEviction:
 
     def usage(self) -> Usage:
         usage = Usage()
-        for key, _, size in self._entries():
+        for _, _, size in self._entries():
             usage.count += 1
             usage.size += size
-            result = self._manifest(key)
-            if result and result.credits:
-                usage.credits += result.credits
         return usage
 
     def _over(self, limit: int) -> list[tuple[str, int]]:

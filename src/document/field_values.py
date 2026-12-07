@@ -22,7 +22,7 @@ WHOLE_SAMPLE = "whole_sample"
 FAST = ""
 EXHAUSTIVE = "exhaustive"
 MATCH = ""
-KEEP = "keep"
+PRESERVE = "preserve"
 CHOICES = {
     "algorithm": (
         (AUTO, node_text.ALGORITHM_AUTO, ""),
@@ -60,7 +60,7 @@ CHOICES = {
     ),
     "polarity": (
         (MATCH, node_text.POLARITY_MATCH, node_text.POLARITY_MATCH_TIP),
-        (KEEP, node_text.POLARITY_KEEP, node_text.POLARITY_KEEP_TIP),
+        (PRESERVE, node_text.POLARITY_PRESERVE, node_text.POLARITY_PRESERVE_TIP),
     ),
 }
 AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": DRIFT}
@@ -82,18 +82,18 @@ HIGH = ""
 EXACT = "exact"
 SETTINGS = {
     "rate": (
-        ("", settings_text.RATE_44100, settings_text.RATE_44100_TIP),
-        ("48000", settings_text.RATE_48000, settings_text.RATE_48000_TIP),
-        ("88200", settings_text.RATE_88200, settings_text.RATE_88200_TIP),
-        ("96000", settings_text.RATE_96000, settings_text.RATE_96000_TIP),
-        ("176400", settings_text.RATE_176400, settings_text.RATE_176400_TIP),
-        ("192000", settings_text.RATE_192000, settings_text.RATE_192000_TIP),
+        ("", settings_text.RATE_44100, ""),
+        ("48000", settings_text.RATE_48000, ""),
+        ("88200", settings_text.RATE_88200, ""),
+        ("96000", settings_text.RATE_96000, ""),
+        ("176400", settings_text.RATE_176400, ""),
+        ("192000", settings_text.RATE_192000, ""),
     ),
     "resampling": (
-        ("low", settings_text.RESAMPLING_LOW, settings_text.RESAMPLING_LOW_TIP),
-        ("medium", settings_text.RESAMPLING_MEDIUM, settings_text.RESAMPLING_MEDIUM_TIP),
-        (HIGH, settings_text.RESAMPLING_HIGH, settings_text.RESAMPLING_HIGH_TIP),
-        (EXACT, settings_text.RESAMPLING_EXACT, settings_text.RESAMPLING_EXACT_TIP),
+        ("low", settings_text.RESAMPLING_LOW, ""),
+        ("medium", settings_text.RESAMPLING_MEDIUM, ""),
+        (HIGH, settings_text.RESAMPLING_HIGH, ""),
+        (EXACT, settings_text.RESAMPLING_EXACT, ""),
     ),
 }
 # The sample rate of each rate choice, in Hz: every output is written at it, and inputs at others are resampled.

@@ -139,7 +139,7 @@ class MvsepFields:
         button.setIconSize(QSize(size, size))
         button.setFixedSize(size, size)
         button.setEnabled(bool(url))
-        button.setToolTip(node_text.MODEL_HELP_TIP if url else node_text.MODEL_NO_HELP_TIP)
+        button.setToolTip(node_text.MODEL_HELP_TIP if url else "")
         button.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(url)))
         proxy = QGraphicsProxyWidget(row)
         proxy.setWidget(button)

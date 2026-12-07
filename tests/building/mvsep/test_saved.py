@@ -62,14 +62,12 @@ def test_a_result_is_kept_as_flac_and_the_size_limit_is_kept(tmp_path, models, f
     key = save_result(old, earlier, add_mvsep(earlier, models, add_input(
         earlier, tone(tmp_path / "other.wav", seed=5), "Other song")))
     g, _, mvsep_node = song_graph(tmp_path, models)
-    fake.charge = 7
     plan = make_plan(g, models, store, True)
     os.makedirs(tmp_path / "out")
     ok, _, lines = run(plan, tmp_path / "out", fake)
     assert ok, lines
     made = plan.result_keys[mvsep_node]
     assert sorted(os.listdir(os.path.join(store.folder, made))) == ["manifest.json", "other.flac", "vocals.flac"]
-    assert store.get(made).credits == 7
     assert moved == [key.key]  # the one not used since stemgraph started
     assert store.evicted(key.key)["job"] == "oldjob"
     assert any(kind == INFO and text.startswith("Moved the saved MVSEP result") for kind, text in lines)
@@ -106,6 +104,6 @@ def test_an_evicted_result_mvsep_no_longer_has_is_paid_for_again_once_confirmed(
     assert not ok
     date = store.evicted(key)["date"][:10]
     assert (ERROR, progress_text.MVSEP_EVICTED_GONE.format(source="Song", date=date)) in lines
-    plan = make_plan(g, models, store, True)  # the next build pays, and says where the old result went
-    assert [job.credits > 0 for job in plan.paid] == [True] and plan.paid[0].evicted
+    plan = make_plan(g, models, store, True)  # the next build pays
+    assert [job.credits > 0 for job in plan.paid] == [True]
     assert run(plan, tmp_path / "out", fake)[0] and store.get(key)

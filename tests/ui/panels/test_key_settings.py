@@ -47,7 +47,7 @@ def test_a_key_mvsep_turns_down_is_not_saved(key_panel, account):
     wait_until(lambda: key_panel.task is None)
     assert credentials.get_key() is None
     assert logged_out(key_panel)
-    assert key_panel.status.text() == "bad key"
+    assert key_panel.status.text() == settings_text.API_KEY_INVALID
 
 
 def test_a_key_that_cant_be_checked_is_saved_anyway(key_panel, account):
@@ -57,7 +57,7 @@ def test_a_key_that_cant_be_checked_is_saved_anyway(key_panel, account):
     wait_until(lambda: key_panel.task is None)
     assert credentials.get_key() == "0123456789abcdef"
     assert logged_in(key_panel)
-    assert key_panel.status.text() == settings_text.ACCOUNT_UNCHECKED.format(reason="offline")
+    assert key_panel.status.text() == "offline"
 
 
 def test_a_saved_key_shows_its_account_and_can_be_logged_out_of(win, account):

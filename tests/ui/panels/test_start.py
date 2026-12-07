@@ -115,11 +115,10 @@ def test_tab_cycles_within_start_panel(win, tmp_path):
     win.show_start()
     panel = win.panel
     order = []
-    for _ in range(6):
+    for _ in range(5):
         press(Qt.Key_Tab)
         order.append(focused())
-    credits = [panel.credits, panel.credits]  # its two links: the license, then GitHub
-    assert order == [panel.new_button, panel.open_button, panel.recent, *credits, panel.new_button]
+    assert order == [panel.new_button, panel.open_button, panel.recent, panel.credits, panel.new_button]
     press(Qt.Key_Backtab)
     assert focused() is panel.credits
 

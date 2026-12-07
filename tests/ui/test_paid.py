@@ -98,10 +98,9 @@ def test_what_may_turn_out_shorter_is_shown_as_the_most_it_can_cost(qapp):
     labels = [label.text() for label in dialog.findChildren(type(dialog.total))]
     assert "up to 6:20" in labels and "up to 6" in labels and "1:01" in labels
     assert dialog.total.text() == "Total: up to 7 credits (approximately $0.12)"
-    assert dialog.note.text() == mvsep_text.PAID_AT_MOST_NOTE
 
     dialog = checked(qapp, PaidDialog(None, plan_with(SONG, DRUMS), "key", returning(RICH)))
-    assert dialog.total.text() == "Total: 7 credits (approximately $0.12)" and dialog.note is None
+    assert dialog.total.text() == "Total: 7 credits (approximately $0.12)"
 
 
 def test_one_credit_is_singular(qapp):
@@ -111,7 +110,7 @@ def test_one_credit_is_singular(qapp):
 
 
 @pytest.mark.parametrize("check, text, retry", [
-    (raising(web.AuthError("no")), mvsep_text.MVSEP_BAD_KEY.format(url=web.KEY_URL), False),
+    (raising(web.AuthError("no")), mvsep_text.MVSEP_BAD_KEY, False),
     (raising(web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)), mvsep_text.MVSEP_UNREACHABLE, True),
     (returning(mvsep.Account("", 500, False)), mvsep_text.PAID_PREMIUM_OFF, True),
     (returning(mvsep.Account("", 6, True)), mvsep_text.PAID_NOT_ENOUGH.format(credits=6), True),

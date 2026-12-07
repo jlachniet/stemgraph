@@ -68,17 +68,6 @@ class PaidDialog(QDialog):
         font.setBold(True)
         self.total.setFont(font)
         layout.addWidget(self.total)
-        self.note = None
-        if not exact:
-            self.note = QLabel(mvsep_text.PAID_AT_MOST_NOTE)
-            self.note.setWordWrap(True)
-            layout.addWidget(self.note)
-        for job in plan.paid:
-            if job.evicted and not job.resumed:
-                evicted = QLabel(mvsep_text.PAID_EVICTED.format(source=job.source, date=job.evicted[:10]))
-                evicted.setWordWrap(True)
-                evicted.setTextFormat(Qt.PlainText)
-                layout.addWidget(evicted)
         layout.addWidget(QLabel(mvsep_text.PAID_UPLOAD))
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -148,7 +137,7 @@ class PaidDialog(QDialog):
         self.task = None
         if error is not None:
             if isinstance(error, web.AuthError):
-                self._blocked(mvsep_text.MVSEP_BAD_KEY.format(url=web.KEY_URL), retry=False)
+                self._blocked(mvsep_text.MVSEP_BAD_KEY, retry=False)
             else:
                 self._blocked(str(error) or mvsep_text.MVSEP_UNREACHABLE)
             return

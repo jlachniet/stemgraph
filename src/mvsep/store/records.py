@@ -25,13 +25,10 @@ class Result:
     date: str                   # when it was made, "YYYY-MM-DD HH:MM:SS" UTC
     outputs: dict[str, str] = field(default_factory=dict)  # output key -> label, one stem each
     gains: dict[str, float] = field(default_factory=dict)  # output key -> its stem's gain (see `encode`)
-    credits: int | None = None  # what MVSEP charged for it, if known
 
     def to_json(self) -> dict:
         data = {"model": self.model, "model_name": self.model_name, "options": self.options, "job": self.job,
                 "date": self.date, "outputs": self.outputs, "gains": self.gains}
-        if self.credits is not None:
-            data["credits"] = self.credits
         return data
 
     @classmethod
@@ -41,7 +38,7 @@ class Result:
             raise ValueError("invalid result")
         model, model_name, job, date = (data.get(name) for name in ("model", "model_name", "job", "date"))
         options, outputs = data.get("options"), data.get("outputs")
-        gains, credits = data.get("gains"), data.get("credits")
+        gains = data.get("gains")
         if not all(isinstance(s, str) for s in (model, model_name, job, date)):
             raise ValueError("invalid result")
         if not is_str_dict(options) or not is_str_dict(outputs) or not outputs:
@@ -52,10 +49,8 @@ class Result:
             raise ValueError("invalid result")
         if not all(is_positive(gain) for gain in gains.values()):
             raise ValueError("invalid result")
-        if credits is not None and (isinstance(credits, bool) or not isinstance(credits, int) or credits < 0):
-            raise ValueError("invalid result")
         return cls(key, model, model_name, dict(options), job, date, dict(outputs),
-                   {k: float(v) for k, v in gains.items()}, credits)
+                   {k: float(v) for k, v in gains.items()})
 
 
 def is_str_dict(value) -> bool:

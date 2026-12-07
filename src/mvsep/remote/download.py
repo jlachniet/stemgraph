@@ -87,7 +87,6 @@ class Downloads:
         if charged is not None:
             text = progress_text.LOG_CHARGED_ONE if charged == 1 else progress_text.LOG_CHARGED
             self.log(INFO, text.format(source=job.source, credits=charged))
-            self.store.set_credits(job.key, charged)
 
     def _keep_within_limit(self) -> None:
         """Move what the store must to the Recycle Bin to stay within its limit, and warn if the drive is running

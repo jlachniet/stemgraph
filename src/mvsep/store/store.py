@@ -135,21 +135,9 @@ class ResultStore(StoreEviction):
             if nonfinite:
                 bad.append(output)
         result = Result(result.key, result.model, result.model_name, result.options,
-                        result.job, result.date, result.outputs, gains, result.credits)
+                        result.job, result.date, result.outputs, gains)
         self.finish(folder, result)
         return result, bad
-
-    def set_credits(self, key: str, credits: int) -> None:
-        """Record what MVSEP charged for a result."""
-        with self._lock:
-            result = self._manifest(key)
-            if result is None:
-                return
-            result.credits = credits
-            try:
-                write_json(os.path.join(self._dir(key), MANIFEST), result.to_json())
-            except OSError:
-                pass
 
     # Pending jobs: started on MVSEP (so paid for) but not yet downloaded.
 

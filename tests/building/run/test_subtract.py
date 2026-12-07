@@ -118,7 +118,7 @@ def test_what_a_subtract_took_away_is_named_after_its_minus_input(tmp_path):
     add_output(g, "", add_subtract(g, song, inst, align="off"), src_output=1, y=100)
     add_output(g, "", add_subtract(g, song, inst, align="off", match="off"), src_output=1, y=200)
     add_output(g, "", add_subtract(g, song, inst, match="off"), src_output=1, y=300)
-    assert list(names.output_names(g).values()) == ["Inst aligned", "Inst matched", "Inst", "Inst aligned 2"]
+    assert list(names.output_names(g).values()) == ["Inst aligned", "Inst level matched", "Inst", "Inst aligned 2"]
 
 
 @pytest.mark.parametrize("align, match", [("", ""), ("off", ""), ("off", "off")])

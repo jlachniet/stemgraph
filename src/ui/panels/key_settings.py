@@ -115,6 +115,10 @@ class KeySettings:
     def _refit(self) -> None:
         """Fit the panel's height to what's shown, once it's open."""
         if self.isVisible():
+            # A nested layout passes a change in its size up only when it next runs, so the panel's size hint
+            # would still be the old one
+            self.status.parentWidget().layout().activate()
+            self.layout().activate()
             self.setFixedSize(self.width(), self.sizeHint().height())
             self.place()
 
@@ -138,7 +142,7 @@ class KeySettings:
         self.task = None
         self._update_account_button()
         if isinstance(error, web.AuthError):
-            self._show_status(str(error))
+            self._show_status(settings_text.API_KEY_INVALID)
             return
         if save:
             try:
@@ -149,8 +153,7 @@ class KeySettings:
             self.key_field.clear()
             self._show_logged_in(key)
         if error is not None:
-            reason = error if isinstance(error, web.MvsepError) else mvsep_text.MVSEP_BAD_REPLY
-            self._show_status(settings_text.ACCOUNT_UNCHECKED.format(reason=reason))
+            self._show_status(str(error) if isinstance(error, web.MvsepError) else mvsep_text.MVSEP_UNREACHABLE)
             return
         premium = settings_text.PREMIUM_ON if account.premium else settings_text.PREMIUM_OFF
         template = settings_text.ACCOUNT_DETAILS if account.name else settings_text.ACCOUNT_DETAILS_NO_NAME

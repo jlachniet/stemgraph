@@ -178,7 +178,7 @@ def test_the_info_button_opens_the_models_page_in_the_browser(view, models, monk
 
     scene.choose_model(node_id, "26")  # MVSEP has no page about it
     button = scene.node_items[node_id].help_button
-    assert not button.isEnabled() and button.toolTip() == node_text.MODEL_NO_HELP_TIP
+    assert not button.isEnabled() and button.toolTip() == ""
 
 
 def test_a_model_no_longer_offered_has_no_info_page(view, models):

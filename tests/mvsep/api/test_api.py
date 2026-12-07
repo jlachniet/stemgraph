@@ -7,6 +7,7 @@ import pytest
 
 from dsp.audio import Cancelled
 from mvsep.api import mvsep, web
+from strings import mvsep_text
 
 
 class FakeMvsep:
@@ -88,7 +89,7 @@ def test_a_rejected_key_is_an_auth_error_that_doesnt_show_the_key(fake):
     fake.routes["/api/app/user"] = [(400, {"success": False, "message": "incorrect credentials"})]
     with pytest.raises(web.AuthError) as error:
         mvsep.account(TOKEN)
-    assert TOKEN not in str(error.value) and web.KEY_URL in str(error.value)
+    assert str(error.value) == mvsep_text.MVSEP_BAD_KEY
 
 
 def test_account(fake):

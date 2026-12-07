@@ -75,7 +75,6 @@ class PaidJob:
     credits: int                                    # what it costs, at most; 0 if an earlier build already paid
     resumed: bool = False                           # an earlier build's job, still running or not downloaded
     exact: bool = True                              # False if the audio may turn out shorter (see Recipes.frames)
-    evicted: str | None = None                      # when it was moved to the Recycle Bin, if it was made before
 
 
 @dataclass

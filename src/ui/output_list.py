@@ -4,7 +4,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidget, QListWidgetItem
 
 from document.graph import GRID
-from strings import build_text
 from theme import FIELD_BACKGROUND, FIELD_BORDER, FIELD_BORDER_ACTIVE, HOVER_BACKGROUND, TEXT
 
 ROW_PAD = 6  # from the Output list's border to a row's text
@@ -39,7 +38,6 @@ class OutputList(QListWidget):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setUniformItemSizes(True)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setToolTip(build_text.BUILD_OUTPUTS_TIP)
         for node_id, name in names.items():
             item = QListWidgetItem(name)
             item.setData(Qt.UserRole, node_id)

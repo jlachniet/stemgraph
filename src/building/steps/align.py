@@ -4,7 +4,7 @@ from building.actions import align, processing
 from building.names import joined_names
 from building.plan import WARNING, Step
 from building.recipes import alignment_key
-from document.field_values import DRIFT, EXHAUSTIVE, KEEP, WHOLE_SAMPLE
+from document.field_values import DRIFT, EXHAUSTIVE, PRESERVE, WHOLE_SAMPLE
 from document.node import Node
 from strings import progress_text
 
@@ -23,7 +23,7 @@ class AlignSteps:
             self.done.add(key)
             matched = node.is_on("match_level")
             aligned = ("aligned", node.id, index) if matched else key
-            self._add_align(source, reference, aligned, node, index, match=node.choice("polarity") != KEEP)
+            self._add_align(source, reference, aligned, node, index, match=node.choice("polarity") != PRESERVE)
             if matched:
                 self._add_match(aligned, reference, key, node, index)
         return key

@@ -90,8 +90,7 @@ def check_mvsep_nodes(graph: Graph, needed: set[int], needed_ports: set[tuple[in
         if problem:
             problems.append(problem)
         mvsep_node.credits = models.credits(model, chosen, seconds)
-        paid.append(PaidJob(source, model.name, seconds, mvsep_node.credits, exact=exact,
-                            evicted=evicted["date"] if evicted else None))
+        paid.append(PaidJob(source, model.name, seconds, mvsep_node.credits, exact=exact))
     if needs_key:
         problems.append(build_text.MVSEP_NO_KEY)
     return mvsep_nodes, paid

@@ -72,7 +72,6 @@ def results(win, monkeypatch):
     win.store.trash = trash
     for when, key in enumerate((KEY_A, KEY_B)):
         download(win.store, key, {"vocals": "Vocals"})
-        win.store.set_credits(key, 10)
         os.utime(os.path.join(win.store.folder, key), (1000 + when, 1000 + when))
     win.store.protected.clear()
     limits = (1, store.DEFAULT_LIMIT, 0)
@@ -104,7 +103,7 @@ def counted(panel):
 
 def test_clear_is_on_once_the_cached_results_are_counted(results, key_panel):
     usage = counted(key_panel)
-    assert usage.count == 2 and usage.credits == 20 and key_panel.clear_button.isEnabled()
+    assert usage.count == 2 and key_panel.clear_button.isEnabled()
 
 
 def test_lowering_the_size_limit_asks_before_moving_results_to_the_recycle_bin(results, key_panel, answers):
@@ -112,7 +111,7 @@ def test_lowering_the_size_limit_asks_before_moving_results_to_the_recycle_bin(r
     assert field.currentData() == "" and key_panel.store.limit == store.DEFAULT_LIMIT
     answers["answers"] = [False]
     field.setCurrentIndex(field.findData("1"))
-    assert answers["asked"] == [settings_text.CACHE_LIMIT_CONFIRM.format(count=2, size="0.0")]
+    assert answers["asked"] == [settings_text.CACHE_DELETE_CONFIRM.format(count=2, size="0.0")]
     assert field.currentData() == "" and results == [] and preferences.cache_limit() == store.DEFAULT_LIMIT
     answers["answers"] = [True]
     field.setCurrentIndex(field.findData("1"))
@@ -128,8 +127,7 @@ def test_clearing_asks_before_moving_every_result_to_the_recycle_bin(results, ke
     key_panel.clear_button.click()
     assert results == []
     key_panel.clear_button.click()
-    assert answers["asked"][1] == (settings_text.CACHE_CLEAR_CONFIRM.format(count=2, size="0.0")
-                                   + settings_text.CACHE_CLEAR_CONFIRM_CREDITS.format(credits=20))
+    assert answers["asked"][1] == settings_text.CACHE_DELETE_CONFIRM.format(count=2, size="0.0")
     assert sorted(results) == ["a" * 64, "b" * 64]
     wait_until(lambda: key_panel.counted.count == 0 and not key_panel.clear_button.isEnabled())
 
