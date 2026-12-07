@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsProxyWidget, QGraphicsRect
 
 from canvas.node.fields import CAPTION_GAP
 from canvas.node.mvsep_fields import MvsepFields
+from canvas.node.output_tips import OutputTips
 from canvas.node.widgets import FieldWidgets
 from canvas.wires import PortItem, ShiftSelects
 from document.field_values import CHOICES, HIDDEN_FIELDS, TOGGLES, is_checked, is_suboption
@@ -44,7 +45,7 @@ FIELD_CAPTIONS = {
 }
 
 
-class NodeItem(FieldWidgets, MvsepFields, ShiftSelects, QGraphicsItem):
+class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsItem):
     def __init__(self, node: Node, input_count: int, output_labels: tuple[str, ...], output_rows: list[int]) -> None:
         super().__init__()
         self.node = node

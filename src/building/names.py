@@ -181,6 +181,18 @@ def describe(graph: Graph, node_id: int, output: int) -> str:
     return _derived_name(graph, node, output, sources)
 
 
+def per_input_sources(graph: Graph, node_id: int) -> dict[int, str]:
+    """By output, what feeds the input beside each of a node's per-input outputs (see NodeType.per_input_output), as
+    describe names it: "Drums" beside an Align's Drums input. An output whose input isn't connected has none."""
+    feeds = {c.dst_input: (c.src, c.src_output) for c in graph.sources(node_id)}
+    found = {}
+    for output in range(len(graph.output_labels(node_id))):
+        own = graph.output_input(node_id, output)
+        if own in feeds:
+            found[output] = describe(graph, *feeds[own])
+    return found
+
+
 def output_feeds(graph: Graph, node_id: int, output: int) -> list[tuple[int, int]]:
     """What feeds the inputs a node's output depends on (see _output_inputs), as (node id, output), for those that
     are connected."""

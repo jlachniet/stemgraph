@@ -50,11 +50,12 @@ class EditorScene(SceneInputs, SceneMapping, SceneWires, SceneMenus, MvsepEdits,
         catalog().changed.connect(self._catalog_changed)
 
     def update_default_names(self) -> None:
-        """Refresh what blank Name boxes show. An Input's depends on its file; an Output's on its wiring, the
-        names upstream, and the other Outputs."""
+        """Refresh what blank Name boxes show, and the tips naming what feeds each per-input output. An Input's
+        name depends on its file; an Output's on its wiring, the names upstream, and the other Outputs."""
         for node in self.graph.nodes.values():
             if node.type_key == "input":
                 self.node_items[node.id].show_default_name(names.input_name(node))
+            self.node_items[node.id].show_output_tips(names.per_input_sources(self.graph, node.id))
         for node_id, name in names.output_names(self.graph).items():
             self.node_items[node_id].show_default_name(name)
 
