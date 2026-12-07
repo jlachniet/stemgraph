@@ -26,6 +26,7 @@ class Job:
     options: dict[str, str]        # as sent
     labels: dict[str, str]         # the node's output key -> label, for naming what comes back
     wav: str | None = None         # the file to send, for a new job
+    audio: str | None = None       # the key of the audio sent, for a new job (see recipes.audio_key)
     hash: str | None = None        # MVSEP's job hash, once it has one
     evicted: str | None = None     # when, if this is the job of a result moved to the Recycle Bin, it was moved
     done: threading.Event = field(default_factory=threading.Event)

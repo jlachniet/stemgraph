@@ -8,6 +8,8 @@ on this computer, whichever project made it: <key>/manifest.json and one <key>/<
   build picks up the same job instead of paying for a new one;
 - a record of each result moved to the Recycle Bin (evicted.json), so that a build can say where it went, and
   first try MVSEP for it again, free, with the job it came from.
+- other keys a result is known by (aliases/<key>.json), so that the same audio sent by another chain of nodes
+  finds it (see aliases.py).
 
 The store has a size limit: past it, the results used longest ago go to the Recycle Bin, never deleted outright
 (see `enforce`). A result restored from the Recycle Bin goes back to its folder, where it's found again.
@@ -26,6 +28,7 @@ from collections.abc import Callable
 import numpy as np
 import soundfile
 
+from mvsep.store.aliases import StoreAliases
 from mvsep.store.eviction import GB, Evicted, StoreEviction
 from mvsep.store.records import KEY, Result, now, write_json
 from mvsep.store.stems import NotAudio, decode, encode
@@ -39,7 +42,7 @@ LIMITS = (5 * GB, 10 * GB, 20 * GB, 50 * GB, 100 * GB, 0)  # the size limits to 
 DEFAULT_LIMIT = 20 * GB
 
 
-class ResultStore(StoreEviction):
+class ResultStore(StoreEviction, StoreAliases):
     """The per-user folder of results made on this computer, and of jobs started and not yet downloaded.
 
     `trash(path, size)` moves a folder of `size` bytes to the Recycle Bin, and returns whether it did; it must never
@@ -167,8 +170,9 @@ class ResultStore(StoreEviction):
 
     def tidy(self) -> None:
         """Put back a result whose replacement never arrived (see `finish`), and delete what's left of
-        downloads that never finished."""
+        downloads that never finished, and aliases that lead nowhere."""
         cutoff = time.time() - LEFTOVER_HOURS * 3600
+        self._tidy_aliases(cutoff)
         try:
             names = os.listdir(self.folder)
         except OSError:

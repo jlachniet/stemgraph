@@ -46,6 +46,8 @@ class Uploads:
                 raise
             job.hash = found
         self.store.set_pending(job.key, job.hash)
+        if job.audio:
+            self.store.alias(job.audio, job.key)  # once paid for, the same audio sent again finds it
         self.log(INFO, progress_text.LOG_UPLOADED.format(source=job.source))
         self._poll(job)
 

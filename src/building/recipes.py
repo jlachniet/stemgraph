@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 
+import numpy as np
+
 from alignment.drift import geometry
 from alignment.fast_drift import fast_drift
 from building.names import output_feeds
@@ -13,6 +15,7 @@ from document.graph import Graph
 from document.node import Node
 from dsp import audio, resampler
 from mvsep.api import mvsep
+from mvsep.store.store import ResultStore
 
 _file_hashes: dict[tuple, str] = {}  # (file key, size, modification time) -> sha256 of the file's contents
 # result key -> how long its audio turned out to be, in frames, when longer than planned for (see
@@ -38,10 +41,12 @@ class Unknown(Exception):
 
 
 class Recipes:
-    """What decides each MVSEP node's result, and how long its audio can be."""
+    """What decides each MVSEP node's result, and how long its audio can be. With `cache`, a node's key is the one
+    its result is saved under, if the node's audio is known to be another's (see mvsep/store/aliases.py)."""
 
-    def __init__(self, graph: Graph, feeds: dict, file_info: dict) -> None:
+    def __init__(self, graph: Graph, feeds: dict, file_info: dict, cache: ResultStore | None = None) -> None:
         self.graph = graph
+        self.cache = cache
         self.feeds = feeds
         self.file_info = file_info
         self.rate = RATES[graph.setting("rate")]
@@ -78,21 +83,15 @@ class Recipes:
         return {"type": node.type_key, "output": output, "values": values, "sources": sources}
 
     def key(self, node_id: int) -> str:
-        """An MVSEP node's result key: the sha256 of its recipe."""
+        """An MVSEP node's result key: the sha256 of its recipe, or the key that leads to."""
         if node_id not in self.keys:
             node = self.graph.nodes[node_id]
             feed = self.feeds.get((node_id, 0))
             if feed is None:
                 raise Unknown
-            recipe = {
-                "model": node.values.get("model", ""),
-                "options": {name: node.values[name] for name in MVSEP_OPTIONS if node.values.get(name)},
-                "format": mvsep.OUTPUT_FORMAT,
-                "rate": self.rate,
-                "audio": self.recipe(*feed),
-            }
-            text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-            self.keys[node_id] = hashlib.sha256(text.encode()).hexdigest()
+            recipe = _job(node.values.get("model", ""), node.values, self.rate) | {"audio": self.recipe(*feed)}
+            key = _hash(recipe)
+            self.keys[node_id] = self.cache.resolve(key) if self.cache else key
         return self.keys[node_id]
 
     def frames(self, node_id: int, output: int) -> tuple[int, bool]:
@@ -140,6 +139,25 @@ class Recipes:
         return self._fed(node.id, index)
 
 
+def audio_key(model: str, chosen: dict[str, str], rate: int, samples: np.ndarray) -> str:
+    """The key of an MVSEP job that sends `samples` (float32, as sent) to `model` with the options `chosen`: as
+    Recipes.key, but from the audio itself rather than from what made it."""
+    samples = np.ascontiguousarray(samples)
+    digest = hashlib.sha256(memoryview(samples).cast("B")).hexdigest()
+    return _hash(_job(model, chosen, rate) | {"audio": {"samples": digest, "shape": list(samples.shape)}})
+
+
+def _job(model: str, values: dict, rate: int) -> dict:
+    """What decides an MVSEP job's result, besides its audio."""
+    options = {name: values[name] for name in MVSEP_OPTIONS if values.get(name)}
+    return {"model": model, "options": options, "format": mvsep.OUTPUT_FORMAT, "rate": rate}
+
+
+def _hash(recipe: dict) -> str:
+    text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 # Bump when a change to the alignment searches changes what they find, so that alignments saved before are searched
 # for again.
 ALIGNMENT_SEARCH = 1
@@ -162,5 +180,4 @@ def alignment_key(recipes: Recipes, source: tuple[int, int], reference: tuple[in
         }
     except Unknown:
         return None
-    text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(text.encode()).hexdigest()
+    return _hash(recipe)

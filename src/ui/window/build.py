@@ -84,7 +84,7 @@ class BuildCommand:
         and remember them for its model and options."""
         scene = self.view.scene()
         for node_id, key in plan.result_keys.items():
-            result = self.store.get(key)
+            result = self.store.get(self.store.resolve(key))  # found mid-build to be another's (see aliases.py)
             if node_id in scene.graph.nodes and result:
                 returned = list(result.outputs.items())
                 catalog().learn(result.model, result.options, returned)

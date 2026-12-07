@@ -21,7 +21,7 @@ def check_mvsep_nodes(graph: Graph, needed: set[int], needed_ports: set[tuple[in
                       problems: list[str]) -> tuple[dict[int, MvsepNode], list[PaidJob]]:
     """Check the MVSEP nodes a build needs (see _needed), adding to `problems`, and say what the build does for
     each."""
-    recipes = Recipes(graph, feeds, file_info)
+    recipes = Recipes(graph, feeds, file_info, cache)
     mvsep_nodes: dict[int, MvsepNode] = {}
     paid: list[PaidJob] = []
     by_key: dict[str, MvsepNode] = {}

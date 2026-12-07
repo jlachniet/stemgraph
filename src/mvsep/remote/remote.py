@@ -23,13 +23,14 @@ from dsp.audio import Cancelled
 from mvsep.api import mvsep
 from mvsep.remote.download import Downloads
 from mvsep.remote.jobs import INFO, PHASES, BuildFailure, Job, activity_text, build_error, remove_quietly
+from mvsep.remote.reuse import Reuses
 from mvsep.remote.upload import Uploads
 from mvsep.store.records import Result
 from mvsep.store.store import ResultStore
 from strings import progress_text
 
 
-class MvsepRunner(Uploads, Downloads):
+class MvsepRunner(Uploads, Downloads, Reuses):
     """Gets one build's results from MVSEP on threads of its own, while the build does its local work."""
 
     def __init__(self, token: str, store: ResultStore, log: Callable[[str, str], None],
@@ -41,7 +42,8 @@ class MvsepRunner(Uploads, Downloads):
         self._cancelled = cancelled
         self.client = client
         self.poll_interval = mvsep.POLL_INTERVAL if poll_interval is None else poll_interval
-        self.jobs: dict[str, Job] = {}
+        self.jobs: dict[str, Job] = {}  # by key; a job used for another key's audio too (see `reuse`) is under both
+        self.audio_jobs: dict[str, str] = {}  # audio key -> the key of the job this build sent it with
         self.failure: Exception | None = None
         self._stopping = threading.Event()
         self._uploads: queue.Queue = queue.Queue()
@@ -61,6 +63,8 @@ class MvsepRunner(Uploads, Downloads):
     def upload(self, job: Job) -> None:
         """Send a new job (its `wav` written) once the uploads before it have gone."""
         self.jobs[job.key] = job
+        if job.audio:
+            self.audio_jobs[job.audio] = job.key
         job.phase = "upload"
         self._uploads.put(job)
 
@@ -114,7 +118,7 @@ class MvsepRunner(Uploads, Downloads):
         self._stopping.set()
         for thread in self._threads:
             thread.join(timeout=30)
-        for job in self.jobs.values():
+        for job in {id(job): job for job in self.jobs.values()}.values():
             if job.hash and not job.done.is_set():
                 self.log(INFO, progress_text.LOG_MVSEP_LEFT_RUNNING.format(source=job.source))
             if job.wav:

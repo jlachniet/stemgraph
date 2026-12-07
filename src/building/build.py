@@ -73,8 +73,8 @@ def make_plan(graph: Graph, catalog=None, cache: ResultStore | None = None, has_
     problems += _name_problems(outputs, names, export)
     if problems:
         raise BuildProblems(problems)
-    plan = plan_steps(graph, outputs, feeds, file_info, names, mvsep_nodes, export, Recipes(graph, feeds, file_info),
-                      alignments)
+    plan = plan_steps(graph, outputs, feeds, file_info, names, mvsep_nodes, export,
+                      Recipes(graph, feeds, file_info, cache), alignments)
     plan.paid = paid
     plan.cache = cache
     plan.alignments = alignments

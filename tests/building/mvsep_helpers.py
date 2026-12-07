@@ -190,9 +190,9 @@ def run(plan, folder, fake, cancelled=lambda: False, started=None, shown=None):
     return ok, labels, lines
 
 
-def result_key(graph: Graph, node_id: int) -> str | None:
-    """The key an MVSEP node's result is saved under (see mvsep/store), as a build works it out, or None if it
-    can't be known yet (an input file missing or unreadable, or nothing connected)."""
+def result_key(graph: Graph, node_id: int, cache: ResultStore | None = None) -> str | None:
+    """The key an MVSEP node's result is saved under (see mvsep/store), as a build with the store `cache` works it
+    out, or None if it can't be known yet (an input file missing or unreadable, or nothing connected)."""
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
     file_info = {}
     for node in graph.nodes.values():
@@ -203,7 +203,7 @@ def result_key(graph: Graph, node_id: int) -> str | None:
                 continue
             file_info[recipes.file_key(node.values["file"])] = (node.values["file"], rate, channels, frames)
     try:
-        return recipes.Recipes(graph, feeds, file_info).key(node_id)
+        return recipes.Recipes(graph, feeds, file_info, cache).key(node_id)
     except recipes.Unknown:
         return None
 

@@ -8,7 +8,7 @@ import soundfile
 from building.actions.processing import remove_file
 from building.mvsep_checks import too_large
 from building.plan import BuildError, Context, MvsepNode
-from building.recipes import measured_frames
+from building.recipes import audio_key, measured_frames
 from dsp import audio, resampler
 from mvsep.api import models
 from mvsep.api.models import request_options
@@ -20,10 +20,17 @@ def submit(source: tuple, mvsep_node: MvsepNode, name: str, labels: dict[str, st
     """Write the audio to process to a temporary WAV and queue it to be sent to MVSEP, unless it would cost more
     than the user confirmed. It was confirmed at the longest it could be (see Recipes.frames), which it can pass
     only if an MVSEP job before it returned stems longer than what was sent, or a fast drift search moved audio
-    further than its stages' reach (see fast_drift.longest_aligned)."""
+    further than its stages' reach (see fast_drift.longest_aligned).
+
+    Nothing is sent if a job sent the same audio before, in this build or an earlier one, whatever made it: its
+    result is used instead (see MvsepRunner.reuse)."""
     def action(ctx: Context) -> list:
-        samples = ctx.store[source]
+        samples = audio.to_float32(ctx.store[source])
         model, chosen = mvsep_node.model, mvsep_node.chosen
+        job = Job(mvsep_node.key, name, model.id, model.name, request_options(model, chosen), labels,
+                  audio=audio_key(model.id, chosen, ctx.rate, samples))
+        if ctx.runner.reuse(job):
+            return []
         seconds = len(samples) / ctx.rate
         problem = too_large(name, len(samples), ctx.rate)
         if problem:
@@ -40,7 +47,7 @@ def submit(source: tuple, mvsep_node: MvsepNode, name: str, labels: dict[str, st
             reason = error.strerror or error
             raise BuildError(progress_text.CANT_WRITE_TEMP.format(source=name, reason=reason)) from None
         try:
-            audio.write_wav(temp, audio.to_float32(samples), ctx.rate)
+            audio.write_wav(temp, samples, ctx.rate)
         except OSError as error:
             remove_file(temp)
             reason = error.strerror or error
@@ -48,8 +55,8 @@ def submit(source: tuple, mvsep_node: MvsepNode, name: str, labels: dict[str, st
         except BaseException:
             remove_file(temp)
             raise
-        ctx.runner.upload(Job(
-            mvsep_node.key, name, model.id, model.name, request_options(model, chosen), labels, wav=temp))
+        job.wav = temp
+        ctx.runner.upload(job)
         return []
     return action
 
@@ -80,7 +87,7 @@ def collect(node_id: int, mvsep_node: MvsepNode, wanted: list, name: str, qualit
                     source=name, output=label, outputs=", ".join(result.outputs.values())))
             try:
                 # Always the stored stem, never what MVSEP sent: the same audio however long ago it was made.
-                samples, rate = ctx.cache.read(mvsep_node.key, output)
+                samples, rate = ctx.cache.read(result.key, output)  # maybe another key's (see MvsepRunner.reuse)
                 if not len(samples):
                     raise audio.AudioError(file_text.AUDIO_UNREADABLE.format(file=f"{output}.flac"))
                 samples = audio.stereo(samples, f"{output}.flac")
