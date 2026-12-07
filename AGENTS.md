@@ -27,9 +27,9 @@ While working, run only the tests the change affects: a test file, a folder, or 
 
 stemgraph has to read what the latest published release saved, and nothing else. That covers everything it saves: project files, clipboard data, settings, and files in its data folder (MVSEP result and alignment caches, catalogs). A version is published when its GitHub release is, not when `VERSION` or the changelog names it.
 
-- **The latest release's formats keep working.** When a change alters what such data looks like or means, keep reading the released form: convert it on load, or fill in what it lacks. Bump the project file's `VERSION` (in [project.py](src/document/project.py)) the first time its format changes after a release, and not again before the next one. Test that data in the released format still loads. If dropping old data looks better than converting it (a cache that's cheap to rebuild, say), ask first.
-- **Formats only commits wrote don't.** Data written between releases needn't keep working. Once a format has changed since the last release, change it again freely until the next one, with no readers, conversions or tests for the forms in between. If such a change breaks existing local files, say so in your reply.
-- **Neither do older releases' formats.** Once a newer release is published, code that reads only older releases' formats can be removed.
+- **Keep reading what the latest release saved.** When a change alters what such data looks like or means, keep reading the released form: convert it on load, or fill in what it lacks. Bump the project file's `VERSION` (in [project.py](src/document/project.py)) the first time its format changes after a release, and not again before the next one. Test that data in the released format still loads. If dropping old data looks better than converting it (a cache that's cheap to rebuild, say), ask first.
+- **Don't keep reading what commits between releases saved.** Once a format has changed since the last release, change it again freely until the next one, with no readers, conversions or tests for the forms in between. If such a change breaks existing local files, say so in your reply.
+- **What older releases saved needn't keep working.** Once a newer release is published, code that reads only older releases' formats can be removed.
 
 This holds even when more compatibility code seems kind. If supporting other data looks truly necessary, ask first.
 
