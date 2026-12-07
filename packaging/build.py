@@ -1,6 +1,6 @@
 """Builds the Windows installer, dist/stemgraph-<version>-windows-x64-setup.exe.
 
-Needs the packages in requirements-build.txt and Inno Setup 6 (see README.md). Run from anywhere:
+Needs the packages in requirements-build.txt and Inno Setup 6 (see AGENTS.md). Run from anywhere:
 
     python packaging/build.py
 """
@@ -15,7 +15,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from images import WIZARD_IMAGE_SIZES, WIZARD_SMALL_IMAGE_SIZES, make_icon, make_pngs  # noqa: E402
-
 from strings import app_text, install_text  # noqa: E402
 from ui.panels.about import GITHUB_URL  # noqa: E402
 

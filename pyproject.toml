@@ -1,10 +1,10 @@
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "packaging"]
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-src = ["src", "tests", "tests/*", "tests/*/*"]
+src = ["src", "packaging", "tests", "tests/*", "tests/*/*"]
 
 [tool.ruff.lint]
 # pycodestyle errors/warnings, pyflakes, import sorting, bugbear, pyupgrade

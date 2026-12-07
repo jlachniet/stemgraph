@@ -1,4 +1,4 @@
-"""Checks fast drift alignment against the test corpus (see README.md for where to unpack it).
+"""Checks fast drift alignment against the test corpus (see AGENTS.md for where to unpack it).
 
 Each case takes a stem, or a submix of several of a song's stems, plays it at a known speed with soxr, maybe trims
 its start, and aligns it to the song's mix. The truth is the same stem or submix aligned without the change of speed
@@ -85,7 +85,7 @@ def main() -> None:
     parser.add_argument("--out", type=str, default=None)
     args = parser.parse_args()
     if not CORPUS.exists():
-        print(f"No corpus at {CORPUS}; see README.md.")
+        print(f"No corpus at {CORPUS}; see AGENTS.md.")
         return
     rng = random.Random(args.seed)
     phat = not args.xc

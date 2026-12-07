@@ -2,7 +2,7 @@
 __pycache__/
 .pytest_cache/
 
-# Test corpus, downloaded from the test-corpus-v1 release (see README.md)
+# Test corpus, downloaded from the test-corpus-v1 release (see AGENTS.md)
 /tests/corpus/
 
 # PyInstaller and Inno Setup output (packaging/build.py)

@@ -47,6 +47,38 @@ when possible. When you add or change such text, keep it short and plain, and po
 can review the wording, or ask them for it. This is a guideline, not a hard rule, and it doesn't apply to trivial
 text such as "OK", "Cancel", a format name or a number with its unit.
 
+## Test corpus
+
+Test audio is published as the [`test-corpus-v1`](https://github.com/jlachniet/stemgraph/releases/tag/test-corpus-v1)
+release. Unpack its zips into `tests/corpus/` (gitignored). The songs keep their own licenses.
+
+## Building the Windows installer
+
+Install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install --id JRSoftware.InnoSetup -e --scope user`)
+and the build requirements (`pip install -r requirements-build.txt`), then run `python packaging/build.py`. It writes
+the app folder to `dist/stemgraph/` and the installer to `dist/stemgraph-<version>-windows-x64-setup.exe`.
+
+CI ([ci.yml](.github/workflows/ci.yml)) lints and tests every push and pull request. Every push to `main` that passes
+also builds the installer, which can be downloaded from that run's page for 14 days. Pushing a version tag publishes
+its installer as a release (see below).
+
+## Releasing
+
+[release.py](packaging/release.py) and CI do the work; the steps around them are:
+
+1. Run `python packaging/release.py prepare X.Y.Z`. It sets `VERSION` in [app_text.py](src/strings/app_text.py), adds
+   a dated `## X.Y.Z` section to [CHANGELOG.md](CHANGELOG.md), and prints the commits since the last release.
+2. Write that section's bullets: what changed for users, not refactors, tests or CI. They're user-facing text, so the
+   user writes or approves the final wording.
+3. Commit as "Release X.Y.Z" and push to `main` (only when the user asks: see their git rules).
+4. When CI has passed, download that run's installer artifact and test it on the test VM
+   (`D:\VMs\stemgraph-test\setup\test-installer.ps1`), then install it by hand and try a build.
+5. Run `python packaging/release.py tag`. It checks the commit is the pushed, CI-tested release, then pushes the tag
+   `vX.Y.Z`. CI builds the installer again from the tag and publishes the GitHub release, with the changelog section
+   as its notes, marked as a pre-release while the version is 0.x.
+
+Never delete or move a published tag or release: fix a bad release with a new patch release.
+
 ## Credits
 
 When adding a dependency, asset, algorithm or anything else that needs crediting, add it to the third-party credits in the About window (`THIRD_PARTY_SOFTWARE` or `THIRD_PARTY_PAPERS` in [app_text.py](src/strings/app_text.py), which also says how to format and order them, with its links in [about.py](src/ui/panels/about.py)).
