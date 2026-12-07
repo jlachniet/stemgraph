@@ -44,17 +44,25 @@ class SceneMenus:
             if chosen and chosen.data():
                 self.add_node(chosen.data(), pos)
             return
-        menu = QMenu()
         clicked = item.topLevelItem()  # a port belongs to its node
         if not clicked.isSelected():
             self.clearSelection()
             clicked.setSelected(True)
+        self.selection_menu().exec(event.screenPos())
+
+    def selection_menu(self) -> QMenu:
+        """The right-click menu for the selected nodes and wires."""
+        menu = QMenu()
+        add_outputs = menu.addAction(canvas_text.MENU_MAP_TO_OUTPUTS)
+        add_outputs.setEnabled(bool(self.unmapped_outputs()))
+        add_outputs.triggered.connect(self.add_outputs)
+        menu.addSeparator()
         nodes = self.has_selected_nodes()
         self._menu_action(menu, canvas_text.MENU_CUT, "cut", self.cut, nodes)
         self._menu_action(menu, canvas_text.MENU_COPY, "copy", self.copy, nodes)
         self._menu_action(menu, canvas_text.MENU_DUPLICATE, "duplicate", self.duplicate, nodes)
         self._menu_action(menu, canvas_text.MENU_DELETE, "delete", self.delete_selected, True)
-        menu.exec(event.screenPos())
+        return menu
 
     def canvas_menu(self, pos: QPointF) -> QMenu:
         """The right-click menu for empty canvas at scene point `pos`. Its Add Node submenu's actions hold the node

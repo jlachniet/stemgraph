@@ -11,6 +11,7 @@ from canvas.scene.clipboard import SceneClipboard
 from canvas.scene.inputs import SceneInputs
 from canvas.scene.menus import SceneMenus
 from canvas.scene.mvsep_edits import MvsepEdits
+from canvas.scene.outputs import SceneOutputs
 from canvas.scene.undo import SceneUndo
 from canvas.scene.wiring import SceneWires
 from canvas.wires import WireItem
@@ -23,7 +24,8 @@ from theme import BACKGROUND, GRID_LINE
 FIELD_SCROLL_MARGIN = 2 * GRID  # Tab scrolls a field at least this far inside the view
 
 
-class EditorScene(SceneInputs, SceneWires, SceneMenus, MvsepEdits, SceneUndo, SceneClipboard, QGraphicsScene):
+class EditorScene(SceneInputs, SceneOutputs, SceneWires, SceneMenus, MvsepEdits, SceneUndo, SceneClipboard,
+                  QGraphicsScene):
     """The graph's items, and the edits made to them. Each finished edit calls `commit` (see SceneUndo)."""
 
     nodes_changed = Signal()  # a node was added, moved or removed
