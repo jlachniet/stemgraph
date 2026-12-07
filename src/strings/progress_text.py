@@ -35,6 +35,7 @@ STEP_ALIGN = "Aligning {source} to {reference}"
 STEP_SUBTRACT = "Subtracting {minus} from {source}"  # {minus} names several as a Mix of them: "Vocals + Drums"
 STEP_MATCH = "Matching the level of {source} to {reference}"
 STEP_EQ_MATCH = "Matching the EQ of {source} to {reference}"
+STEP_DYNAMICS_MATCH = "Matching the dynamics of {source} to {reference}"
 STEP_PREPARE = "Preparing {file}"
 STEP_PREPARE_RESAMPLE = "Preparing {file}, resampled from {rate} Hz to {target} Hz ({method})"
 STEP_LEVELS = "Checking levels"
@@ -66,6 +67,7 @@ SOURCE_SUBTRACTED = "{source} − {minus}"
 SUBTRACT_MORE = "{source} − {count} more"
 SOURCE_MATCHED = "{source} level matched"  # a Match Level's output, as a source: "Vocals level matched"
 SOURCE_EQ_MATCHED = "{source} EQ matched"  # a Match EQ's output, as a source: "Instrumental EQ matched"
+SOURCE_DYNAMICS_MATCHED = "{source} dynamics matched"  # a Match Dynamics' output, as a source
 # A Mix's output, as a source, built up from its sources: "Drums + Bass", and past MIX_NAMED_SOURCES of them,
 # "Drums + Bass + 4 more".
 MIX_ADDED = "{mix} + {source}"
@@ -106,7 +108,13 @@ FREQUENCY_KHZ = "{khz} kHz"  # "9.2 kHz"
 LOG_EQ_LIMITED = "Limited some boosts to {limit} dB, where {source} is much quieter than {reference}."
 LOG_EQ_UNALIGNED = ("{source} and {reference} have little in common, so the phase may not match well. Are they "
                     "aligned?")
-LOG_EQ_SILENT = "{source} or {reference} is silent, so {source} was left as it is."
+LOG_EITHER_SILENT = "{source} or {reference} is silent, so {source} was left as it is."  # a Match EQ's or Dynamics'
+# A Match Dynamics': {drive}, {ceiling}, {loudness} and {gain} are signed dB ("+6.2", "−0.3"), {limit} and {clip} dB
+LOG_DYNAMICS_MATCH = ("Matched the dynamics of {source} to {reference}: {drive} dB of drive, peaks at {ceiling} dB, "
+                      "up to {limit} dB of limiting and {clip} dB of clipping; its loud parts are {loudness} dB "
+                      "louder.")
+LOG_DYNAMICS_UNLIMITED = ("{reference} doesn't look more limited than {source}, so {source} was only brought to its "
+                          "peak level ({gain} dB).")
 LOG_UPLOADING ="Uploading {source} to MVSEP ({model}, {size} MB)…"
 LOG_UPLOAD_PROGRESS = "Uploaded {percent}% of {source}…"
 LOG_UPLOADED = "Uploaded {source}."
@@ -151,6 +159,7 @@ NO_MEMORY_GAIN = "There isn't enough memory to change the level of {source}."
 NO_MEMORY_PAN = "There isn't enough memory to pan {source}."
 NO_MEMORY_MIX = "There isn't enough memory to mix {sources}."
 NO_MEMORY_EQ_MATCH = "There isn't enough memory to match the EQ of {source}."
+NO_MEMORY_DYNAMICS_MATCH = "There isn't enough memory to match the dynamics of {source}."
 NO_MEMORY_ALIGN = "There isn't enough memory to align {source}."
 NO_MEMORY_SUBTRACT = "There isn't enough memory to subtract {minus} from {source}."
 NO_MEMORY_MATCH = "There isn't enough memory to match the level of {source}."

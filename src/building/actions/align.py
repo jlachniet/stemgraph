@@ -6,6 +6,7 @@ from alignment.alignments import Alignment
 from alignment.drift import drift
 from alignment.fast_drift import fast_drift
 from alignment.lag import search
+from building.actions.log_numbers import signed_db
 from building.plan import INFO, WARNING, BuildError, Context
 from document.field_values import EXHAUSTIVE
 from dsp import audio
@@ -24,8 +25,7 @@ def match(source: tuple, reference: tuple, key: tuple, name: str, reference_name
             ctx.store[key] = x * g
         except MemoryError:
             raise BuildError(progress_text.NO_MEMORY_MATCH.format(source=name)) from None
-        db = 20 * math.log10(g)
-        gain = (f"{db:+.2f}" if round(db, 2) else "0").replace("-", "−")
+        gain = signed_db(20 * math.log10(g), 2)
         lines = [(INFO, progress_text.LOG_MATCH.format(source=name, gain=gain, reference=reference_name))]
         if sign < 0:
             lines.append((INFO, progress_text.LOG_MATCH_OPPOSITE.format(source=name, reference=reference_name)))

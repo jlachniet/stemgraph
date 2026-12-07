@@ -16,7 +16,7 @@ may propose a new category with its own colour, distinct from the others, but as
 | Input | Input | blue-9 |
 | Output | Output | grass-9 |
 | Separate | MVSEP, Split Center/Side, Subtract | purple-9 |
-| Line up | Align, Match EQ, Match Level | orange-9 |
+| Line up | Align, Match Dynamics, Match EQ, Match Level | orange-9 |
 | Mix | Mix, Gain, Pan, Invert, Map Channels | pink-8 (pink-9 is too bright beside the others) |
 
 A suboption is a node option that only shows while another option is set a certain way: a checkbox that's checked,

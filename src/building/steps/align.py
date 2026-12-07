@@ -1,7 +1,7 @@
-"""For StepPlanner: the steps of Align, Match Level, Match EQ and Subtract nodes, which line audio up with a
-reference."""
+"""For StepPlanner: the steps of Align, Match Level, Match EQ, Match Dynamics and Subtract nodes, which line audio up
+with a reference or match it to one."""
 
-from building.actions import align, eq_match, processing
+from building.actions import align, dynamics_match, eq_match, processing
 from building.names import joined_names
 from building.plan import WARNING, Step
 from building.recipes import alignment_key
@@ -12,8 +12,8 @@ from strings import progress_text
 
 
 class AlignSteps:
-    """For StepPlanner: the steps of Align, Match Level, Match EQ and Subtract nodes, which line audio up with a
-    reference."""
+    """For StepPlanner: the steps of Align, Match Level, Match EQ, Match Dynamics and Subtract nodes, which line
+    audio up with a reference or match it to one."""
 
     def _require_align(self, node: Node, output: int) -> tuple:
         """Each output is the audio input on its row, aligned to the reference, and its level matched to it if the
@@ -51,6 +51,18 @@ class AlignSteps:
                                   MAX_BOOSTS[node.choice("max_boost")])
             self.steps.append(Step(progress_text.STEP_EQ_MATCH.format(source=name, reference=reference_name),
                                    eq_match.match_eq(source, reference, key, name, reference_name, settings),
+                                   uses=(source, reference), makes=(key,)))
+        return key
+
+    def _require_dynamics_match(self, node: Node, output: int) -> tuple:
+        key = ("node", node.id, 0)
+        if key not in self.done:
+            reference = self._source(node, 0)
+            source = self._source(node, 1)
+            self.done.add(key)
+            name, reference_name = self._name(node, 1), self._name(node, 0)
+            self.steps.append(Step(progress_text.STEP_DYNAMICS_MATCH.format(source=name, reference=reference_name),
+                                   dynamics_match.match_dynamics(source, reference, key, name, reference_name),
                                    uses=(source, reference), makes=(key,)))
         return key
 
