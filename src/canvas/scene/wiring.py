@@ -18,8 +18,11 @@ class SceneWires:
         self.edited.emit()
 
     def dragged_ports(self, port: PortItem) -> list[PortItem]:
-        """The ports a wire dragged from `port` connects: dragging an output of one of several selected nodes
-        drags that output of each of them, top to bottom; otherwise just `port`."""
+        """The ports a wire dragged from `port` connects: dragging a picked output port drags all of them (see
+        picked_ports), and dragging an output of one of several selected nodes drags that output of each of them,
+        top to bottom; otherwise just `port`."""
+        if port.is_output and port.isSelected():
+            return self.picked_ports()
         item = port.node_item
         if not (port.is_output and item.isSelected()):
             return [port]
@@ -68,7 +71,10 @@ class SceneWires:
         self.commit()
 
     def sync_wires(self) -> None:
-        """Make the wire items, and the ports of growing nodes, match the model's connections."""
+        """Make the wire items, and the ports of growing nodes, match the model's connections. Output ports are
+        unpicked, since a growing node's ports may now stand for different sources."""
+        for port in self.output_ports():
+            port.setSelected(False)
         for connection in list(self.wire_items):
             if connection not in self.graph.connections:
                 self.removeItem(self.wire_items.pop(connection))

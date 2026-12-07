@@ -1,9 +1,10 @@
 """For EditorScene: the right-click menus."""
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QAction, QKeySequence, QTransform
 from PySide6.QtWidgets import QGraphicsProxyWidget, QMenu
 
+from canvas.node.item import NodeItem
 from document.node_types import NODE_TYPES
 from strings import canvas_text
 from theme import NODE_CATEGORIES
@@ -45,24 +46,55 @@ class SceneMenus:
                 self.add_node(chosen.data(), pos)
             return
         clicked = item.topLevelItem()  # a port belongs to its node
-        if not clicked.isSelected():
+        picked = any(port.isSelected() for port in getattr(clicked, "outputs", ()))
+        if not clicked.isSelected() and not picked:
             self.clearSelection()
             clicked.setSelected(True)
         self.selection_menu().exec(event.screenPos())
 
     def selection_menu(self) -> QMenu:
-        """The right-click menu for the selected nodes and wires."""
+        """The right-click menu for the selected nodes, wires and output ports."""
         menu = QMenu()
-        add_outputs = menu.addAction(canvas_text.MENU_MAP_TO_OUTPUTS)
-        add_outputs.setEnabled(bool(self.unmapped_outputs()))
-        add_outputs.triggered.connect(self.add_outputs)
+        sources = self.selected_sources()
+        self.add_map_menus(menu, sources)
         menu.addSeparator()
         nodes = self.has_selected_nodes()
         self._menu_action(menu, canvas_text.MENU_CUT, "cut", self.cut, nodes)
         self._menu_action(menu, canvas_text.MENU_COPY, "copy", self.copy, nodes)
         self._menu_action(menu, canvas_text.MENU_DUPLICATE, "duplicate", self.duplicate, nodes)
-        self._menu_action(menu, canvas_text.MENU_DELETE, "delete", self.delete_selected, True)
+        self._menu_action(menu, canvas_text.MENU_DELETE, "delete", self.delete_selected, self.can_delete())
         return menu
+
+    def add_map_menus(self, menu: QMenu, sources: list[tuple[int, int]], at: QPointF | None = None) -> None:
+        """Add the Map Each To and Map All To submenus to `menu`, mapping `sources` (see map_to), at `at` if
+        given."""
+        menu.addMenu(self._map_menu(menu, canvas_text.MENU_MAP_EACH_TO, sources, at, all_in_one=False))
+        menu.addMenu(self._map_menu(menu, canvas_text.MENU_MAP_ALL_TO, sources, at, all_in_one=True))
+
+    def _map_menu(self, parent: QMenu, title: str, sources: list[tuple[int, int]], at: QPointF | None,
+                  all_in_one: bool) -> QMenu:
+        """A submenu of the node types `sources` can be mapped to, grouped as in Add Node: each type with inputs,
+        or with `all_in_one`, each whose inputs grow. A type is greyed out if it would map none of them."""
+        menu = QMenu(title, parent)
+        for group in MENU_GROUPS:
+            keys = [key for key in group
+                    if NODE_TYPES[key].map_input is not None and (NODE_TYPES[key].growing or not all_in_one)]
+            if keys and menu.actions():
+                menu.addSeparator()
+            for key in keys:
+                action = menu.addAction(NODE_TYPES[key].title)
+                action.setEnabled(bool(self.mappable(key, sources)))
+                action.triggered.connect(lambda _=False, key=key: self.map_to(key, sources, at, all_in_one))
+        return menu
+
+    def drop_on_canvas(self, ports: list, pos: QPointF, screen_pos: QPoint) -> None:
+        """Wires dragged from several output ports were dropped at scene point `pos`: if it's empty canvas, offer
+        the Map Each To and Map All To menus there."""
+        if any(isinstance(item.topLevelItem(), NodeItem) for item in self.items(pos)):
+            return
+        menu = QMenu()
+        self.add_map_menus(menu, [(port.node_item.node.id, port.index) for port in ports], pos)
+        menu.exec(screen_pos)
 
     def canvas_menu(self, pos: QPointF) -> QMenu:
         """The right-click menu for empty canvas at scene point `pos`. Its Add Node submenu's actions hold the node

@@ -29,11 +29,25 @@ class NodeType:
     # In grid cells. A node with suboptions is one wider, to make room for their indent; an MVSEP node grows to fit
     # its model, from this (see mvsep_fields.MVSEP_MAX_WIDTH and docs/design.md).
     width: int = 8
+    # The input that outputs mapped to a new node of this type go into (see map_input), if its inputs don't grow.
+    main_input: int = 0
 
     @property
     def fixed_inputs(self) -> int:
         """How many inputs come before the growing one: all of them if none grows."""
         return len(self.inputs) - 1 if self.growing else len(self.inputs)
+
+    @property
+    def has_outputs(self) -> bool:
+        return bool(self.outputs) or self.dynamic_outputs or self.per_input_output is not None
+
+    @property
+    def map_input(self) -> int | None:
+        """The input that outputs mapped to this type go into: for a type whose inputs grow, its growing input,
+        which can take them all in one node; otherwise `main_input`. None for a type without inputs."""
+        if not self.inputs:
+            return None
+        return self.fixed_inputs if self.growing else self.main_input
 
 
 NODE_TYPES = {
@@ -62,7 +76,7 @@ NODE_TYPES = {
         per_input_output=node_text.PORT_SUBTRACTED, width=9,
     ),
     "match": NodeType(node_text.NODE_MATCH, node_text.NODE_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),
-                      (node_text.PORT_AUDIO,)),
+                      (node_text.PORT_AUDIO,), main_input=1),
     "gain": NodeType(node_text.NODE_GAIN, node_text.NODE_GAIN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
                      fields=("gain",)),
     "pan": NodeType(node_text.NODE_PAN, node_text.NODE_PAN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),

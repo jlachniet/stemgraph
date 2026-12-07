@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QGraphicsProxyWidget
 from canvas.scene.inputs import INPUT_SPACING
 from canvas.view.view import EditorView
 from document.graph import Graph
+from document.node import Node
 from document.project import ViewState
 
 
@@ -41,3 +42,14 @@ def stems_and_mix(view: EditorView, count: int, wired: tuple = ()):
         graph.connect(stems[stem].id, 0, mix.id, index)
     view.set_graph(graph, ViewState(0.5, 200, 200))
     return graph, view.scene(), stems, mix, out
+
+
+def aligned_stems(count: int) -> tuple[Graph, Node]:
+    """An Align of `count` Inputs to a reference Input, all left of it."""
+    graph = Graph()
+    align = graph.add_node("align", 288, 0)
+    reference = graph.add_node("input", 0, 0)
+    graph.connect(reference.id, 0, align.id, 0)
+    for i in range(1, count + 1):
+        graph.add_source(graph.add_node("input", 0, i * INPUT_SPACING).id, 0, align.id)
+    return graph, align

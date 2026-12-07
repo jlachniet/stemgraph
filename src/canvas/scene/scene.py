@@ -9,9 +9,9 @@ from building import names
 from canvas.node.item import NodeItem
 from canvas.scene.clipboard import SceneClipboard
 from canvas.scene.inputs import SceneInputs
+from canvas.scene.mapping import SceneMapping
 from canvas.scene.menus import SceneMenus
 from canvas.scene.mvsep_edits import MvsepEdits
-from canvas.scene.outputs import SceneOutputs
 from canvas.scene.undo import SceneUndo
 from canvas.scene.wiring import SceneWires
 from canvas.wires import WireItem
@@ -24,7 +24,7 @@ from theme import BACKGROUND, GRID_LINE
 FIELD_SCROLL_MARGIN = 2 * GRID  # Tab scrolls a field at least this far inside the view
 
 
-class EditorScene(SceneInputs, SceneOutputs, SceneWires, SceneMenus, MvsepEdits, SceneUndo, SceneClipboard,
+class EditorScene(SceneInputs, SceneMapping, SceneWires, SceneMenus, MvsepEdits, SceneUndo, SceneClipboard,
                   QGraphicsScene):
     """The graph's items, and the edits made to them. Each finished edit calls `commit` (see SceneUndo)."""
 
@@ -199,6 +199,10 @@ class EditorScene(SceneInputs, SceneOutputs, SceneWires, SceneMenus, MvsepEdits,
 
     def has_selected_nodes(self) -> bool:
         return any(isinstance(item, NodeItem) for item in self.selectedItems())
+
+    def can_delete(self) -> bool:
+        """Whether nodes or wires are selected: picked output ports aren't deleted."""
+        return any(isinstance(item, (NodeItem, WireItem)) for item in self.selectedItems())
 
     def _selected_ids(self) -> list[int]:
         return [item.node.id for item in self.selectedItems() if isinstance(item, NodeItem)]

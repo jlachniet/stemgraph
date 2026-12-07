@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QStyle, QStyleOptionGraphicsItem
 
 from document.graph import GRID
 from document.node import Connection
@@ -17,6 +17,8 @@ PORT_RADIUS = 6
 OPEN_PORT_WIDTH = 2  # the ring of a growing node's empty input
 TARGET_PORT_SCALE = 1.25  # while a wire is dragged, the ports it can connect to grow by this much
 TARGET_PORT_MS = 100  # how long they take to grow (and change colour) or go back
+PICKED_RING_GAP = 3  # from a picked output port's edge to the ring around it
+PICKED_RING_WIDTH = 2
 
 
 class ShiftSelects:
@@ -61,7 +63,7 @@ class PortItem(QGraphicsEllipseItem):
         self.set_open(False)
         self.setCursor(Qt.CrossCursor)
         # While dragging from this port: a dashed wire from each port being connected (several when dragging
-        # the output of one of several selected nodes) to the mouse.
+        # picked ports, or the output of one of several selected nodes) to the mouse.
         self._drag_wires: list[tuple[PortItem, QGraphicsPathItem]] = []
 
     def place(self) -> None:
@@ -72,8 +74,11 @@ class PortItem(QGraphicsEllipseItem):
 
     def set_open(self, open: bool) -> None:
         """Draw the port as a filled dot, or, for the empty input a growing node keeps for adding more and the output
-        beside it (see NodeType.empty_input_output), a ring."""
+        beside it (see NodeType.empty_input_output), a ring. Output ports can be picked (selected) unless open."""
         self.is_open = open
+        self.setFlag(QGraphicsItem.ItemIsSelectable, self.is_output and not open)
+        if open:
+            self.setSelected(False)
         self._show_target(self._lit)
 
     def set_target(self, target: bool) -> None:
@@ -105,9 +110,28 @@ class PortItem(QGraphicsEllipseItem):
             self.setBrush(color)
             self.setPen(QPen(NODE_BORDER, 1))
 
+    def boundingRect(self) -> QRectF:
+        margin = PICKED_RING_GAP + PICKED_RING_WIDTH
+        return super().boundingRect().adjusted(-margin, -margin, margin, margin)
+
+    def paint(self, painter: QPainter, option, widget=None) -> None:
+        option = QStyleOptionGraphicsItem(option)
+        option.state &= ~QStyle.State_Selected  # the ring shows it, not Qt's dashed box
+        super().paint(painter, option, widget)
+        if self.isSelected():
+            painter.setPen(QPen(SELECTED, PICKED_RING_WIDTH))
+            painter.setBrush(Qt.NoBrush)
+            gap = PICKED_RING_GAP + PICKED_RING_WIDTH / 2
+            painter.drawEllipse(self.rect().adjusted(-gap, -gap, gap, gap))
+
     def mousePressEvent(self, event) -> None:
         if event.button() != Qt.LeftButton:
             event.ignore()
+            return
+        modifiers = event.modifiers()
+        if self.flags() & QGraphicsItem.ItemIsSelectable and modifiers & (Qt.ControlModifier | Qt.ShiftModifier):
+            # Ctrl+click toggles a pick and Shift+click adds one, as for nodes, rather than dragging a wire.
+            self.setSelected(bool(modifiers & Qt.ShiftModifier) or not self.isSelected())
             return
         ports = self.scene().dragged_ports(self)
         for port in ports:
@@ -140,6 +164,9 @@ class PortItem(QGraphicsEllipseItem):
                 else:
                     scene.connect_many(ports, item)
                 break
+        else:
+            if len(ports) > 1:
+                scene.drop_on_canvas(ports, event.scenePos(), event.screenPos())
 
 
 class WireItem(ShiftSelects, QGraphicsPathItem):

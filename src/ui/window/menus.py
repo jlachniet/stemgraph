@@ -109,7 +109,7 @@ class Menus:
             nodes = scene.has_selected_nodes()
             enabled = {
                 "undo": scene.can_undo(), "redo": scene.can_redo(), "cut": nodes, "copy": nodes,
-                "paste": scene.can_paste(), "duplicate": nodes, "delete": bool(scene.selectedItems()),
+                "paste": scene.can_paste(), "duplicate": nodes, "delete": scene.can_delete(),
                 "select_all": bool(scene.graph.nodes),
             }
         for command, action in self.edit_actions.items():
