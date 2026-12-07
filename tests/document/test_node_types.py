@@ -183,3 +183,21 @@ def test_match_level_has_reference_and_audio_inputs_and_no_fields():
     match = Graph().add_node("match", 0, 0)
     assert match.type.title == "Match Level" and match.type.fields == ()
     assert match.type.inputs == ("reference", "audio") and match.type.outputs == ("audio",)
+
+
+def test_match_eq_has_reference_and_audio_inputs_and_its_settings_show_once_a_phase_is_chosen():
+    graph = Graph()
+    eq = graph.add_node("eq_match", 0, 0)
+    assert eq.type.title == "Match EQ" and eq.type.main_input == 1
+    assert eq.type.inputs == ("reference", "audio") and eq.type.outputs == ("audio",)
+    assert eq.shown_fields() == ("phase",) and eq.choice("phase") == "minimum"  # Auto: needs no alignment
+    graph.set_value(eq.id, "phase", "linear")
+    assert eq.shown_fields() == ("phase", "resolution", "max_boost")
+    assert eq.choice("resolution") == "" and eq.choice("max_boost") == ""  # 1/12 octave, 12 dB
+    graph.set_value(eq.id, "resolution", "finest")
+    graph.set_value(eq.id, "max_boost", "none")
+    graph.set_value(eq.id, "phase", "")
+    assert eq.values == {"phase": ""}  # Auto stands for the default settings too
+    for name, value in (("phase", "maximum"), ("resolution", "12"), ("max_boost", "12")):
+        with pytest.raises(ValueError):
+            graph.set_value(eq.id, name, value)

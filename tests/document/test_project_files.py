@@ -181,3 +181,11 @@ def test_outputs_made_by_inputs_load_whatever_the_node_ids():
 
 def test_ignores_unknown_keys():
     loads(project_text(future_feature={"a": 1}), "p.sgp")
+
+
+def test_projects_saved_by_0_1_0_still_load():
+    nodes = [{"id": 1, "type": "subtract", "x": 0, "y": 0, "values": {"match": "off", "alignment": "correlation"}},
+             {"id": 2, "type": "align", "x": 0, "y": 0, "values": {"match_level": "on"}}]
+    graph, _ = loads(project_text(version=1, nodes=nodes), "p.sgp")
+    assert graph.nodes[1].values == {"match": "off", "alignment": "correlation"}
+    assert graph.nodes[2].is_on("match_level") and VERSION == 2

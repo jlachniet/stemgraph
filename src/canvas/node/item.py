@@ -42,6 +42,9 @@ FIELD_CAPTIONS = {
     "precision": node_text.PRECISION_CAPTION,
     "drift": node_text.DRIFT_CAPTION,
     "polarity": node_text.POLARITY_CAPTION,
+    "phase": node_text.PHASE_CAPTION,
+    "resolution": node_text.RESOLUTION_CAPTION,
+    "max_boost": node_text.MAX_BOOST_CAPTION,
 }
 
 

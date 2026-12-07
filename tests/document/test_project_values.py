@@ -162,3 +162,17 @@ def test_rejects_invalid_mvsep_outputs(outputs):
             loads(project_text(nodes=[node]), ".")
     else:
         assert loads(project_text(nodes=[node]), ".")[0].nodes[1].outputs == ()
+
+
+def test_match_eq_settings_round_trip_and_defaults_are_not_saved():
+    graph = Graph()
+    eq = graph.add_node("eq_match", 0, 0)
+    graph.set_value(eq.id, "phase", "bands")
+    graph.set_value(eq.id, "resolution", "")
+    graph.set_value(eq.id, "max_boost", "")
+    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {"phase": "bands"}
+    graph.set_value(eq.id, "phase", "minimum")
+    graph.set_value(eq.id, "resolution", "3")
+    graph.set_value(eq.id, "max_boost", "24")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[eq.id].values == {"phase": "minimum", "resolution": "3", "max_boost": "24"}

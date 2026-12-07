@@ -76,6 +76,9 @@ THIRD_PARTY_PAPERS = [
     'Correlation Maximization-Based Sampling Rate Offset Estimation for Distributed Microphone Arrays{end}," IEEE/ACM '
     "Transactions on Audio, Speech, and Language Processing, vol. 24, no. 3, pp. 571-582, Mar. 2016, "
     "doi: 10.1109/TASLP.2016.2517326.",
+    'Averaging over short, modified periodograms from P. Welch, "{welch}The use of fast Fourier transform for the '
+    'estimation of power spectra: A method based on time averaging over short, modified periodograms{end}," IEEE '
+    "Transactions on Audio and Electroacoustics, vol. 15, no. 2, pp. 70-73, Jun. 1967, doi: 10.1109/TAU.1967.1161901.",
 ]
 THIRD_PARTY = THIRD_PARTY_SOFTWARE + THIRD_PARTY_PAPERS
 ABOUT_OK = "OK"

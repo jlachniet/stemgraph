@@ -23,6 +23,11 @@ FAST = ""
 EXHAUSTIVE = "exhaustive"
 MATCH = ""
 PRESERVE = "preserve"
+# A Match EQ's phase, as dsp.eq takes it
+BANDS = "bands"
+MINIMUM = "minimum"
+LINEAR = "linear"
+NO_LIMIT = "none"
 CHOICES = {
     "algorithm": (
         (AUTO, node_text.ALGORITHM_AUTO, ""),
@@ -62,18 +67,42 @@ CHOICES = {
         (MATCH, node_text.POLARITY_MATCH, node_text.POLARITY_MATCH_TIP),
         (PRESERVE, node_text.POLARITY_PRESERVE, node_text.POLARITY_PRESERVE_TIP),
     ),
+    "phase": (
+        (AUTO, node_text.ALGORITHM_AUTO, ""),
+        (LINEAR, node_text.PHASE_LINEAR, node_text.PHASE_LINEAR_TIP),
+        (MINIMUM, node_text.PHASE_MINIMUM, node_text.PHASE_MINIMUM_TIP),
+        (BANDS, node_text.PHASE_BANDS, node_text.PHASE_BANDS_TIP),
+    ),
+    "resolution": (  # the width a Match EQ smooths the curve over
+        ("3", node_text.RESOLUTION_THIRD, ""),
+        ("6", node_text.RESOLUTION_SIXTH, ""),
+        ("", node_text.RESOLUTION_TWELFTH, ""),
+        ("24", node_text.RESOLUTION_TWENTY_FOURTH, ""),
+        ("finest", node_text.RESOLUTION_FINEST, node_text.RESOLUTION_FINEST_TIP),
+    ),
+    "max_boost": (
+        ("6", "6" + node_text.DB_SUFFIX, ""),
+        ("", "12" + node_text.DB_SUFFIX, ""),
+        ("24", "24" + node_text.DB_SUFFIX, ""),
+        (NO_LIMIT, node_text.MAX_BOOST_NONE, ""),
+    ),
 }
-AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": DRIFT}
+AUTO_CHOICE = {"algorithm": PAULUS_TORCOLI, "alignment": DRIFT, "phase": MINIMUM}
 DEFAULT_NOT_FIRST = {name for name, choices in CHOICES.items() if choices[0][0] != ""}
 
 # Dropdowns whose Auto also stands for the default settings: the fields each hides while on Auto, and resets to
 # their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
-AUTO_HIDES = {"alignment": ("precision", "drift", "whiten", "polarity")}
+AUTO_HIDES = {"alignment": ("precision", "drift", "whiten", "polarity"), "phase": ("resolution", "max_boost")}
 
 # Dropdowns that show some fields below them only while on one of their choices: by choice, the fields it shows. A
 # change of speed interpolates every sample, so with drift correction the lag is always found to a fraction of a
 # sample.
 SHOWN_ON = {"alignment": {CORRELATION: ("precision",), DRIFT: ("drift",)}}
+
+# What a Match EQ's choices stand for: each resolution's smoothing width in octaves (None: none), and each max boost
+# in dB (None: no limit).
+OCTAVE_FRACTIONS = {"3": 1 / 3, "6": 1 / 6, "": 1 / 12, "24": 1 / 24, "finest": None}
+MAX_BOOSTS = {"6": 6.0, "": 12.0, "24": 24.0, NO_LIMIT: None}
 
 # Project-wide settings: dropdowns like CHOICES, kept in Graph.settings rather than on a node. The default is stored
 # as "", so that a project left on it saves the same as one never touched. Unlike a node's, it needn't be listed

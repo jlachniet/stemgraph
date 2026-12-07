@@ -34,6 +34,7 @@ STEP_PAN = "Panning {source} {pan}"  # {pan} is PAN_LEFT or PAN_RIGHT
 STEP_ALIGN = "Aligning {source} to {reference}"
 STEP_SUBTRACT = "Subtracting {minus} from {source}"  # {minus} names several as a Mix of them: "Vocals + Drums"
 STEP_MATCH = "Matching the level of {source} to {reference}"
+STEP_EQ_MATCH = "Matching the EQ of {source} to {reference}"
 STEP_PREPARE = "Preparing {file}"
 STEP_PREPARE_RESAMPLE = "Preparing {file}, resampled from {rate} Hz to {target} Hz ({method})"
 STEP_LEVELS = "Checking levels"
@@ -64,6 +65,7 @@ SOURCE_ALIGNED = "{source} aligned"  # an Align's output, as a source: "Vocals a
 SOURCE_SUBTRACTED = "{source} − {minus}"
 SUBTRACT_MORE = "{source} − {count} more"
 SOURCE_MATCHED = "{source} level matched"  # a Match Level's output, as a source: "Vocals level matched"
+SOURCE_EQ_MATCHED = "{source} EQ matched"  # a Match EQ's output, as a source: "Instrumental EQ matched"
 # A Mix's output, as a source, built up from its sources: "Drums + Bass", and past MIX_NAMED_SOURCES of them,
 # "Drums + Bass + 4 more".
 MIX_ADDED = "{mix} + {source}"
@@ -95,6 +97,16 @@ LOG_MATCH = "Changed the level of {source} by {gain} dB to match {reference}."  
 LOG_MATCH_OPPOSITE = "{source} has the opposite polarity to {reference}; left as it is."
 LOG_MATCH_NOTHING_IN_COMMON = ("{source} is silent or has nothing in common with {reference}, so its level was left as "
                                "it is.")
+# A Match EQ's: {gain}, {boost} and {cut} are signed dB ("+1.20", "−3.4"), {boost_at} and {cut_at} FREQUENCY_ texts
+LOG_EQ_MATCH = ("Matched the EQ of {source} to {reference}: {gain} dB overall, up to {boost} dB near {boost_at} and "
+                "down to {cut} dB near {cut_at}.")
+LOG_EQ_MATCH_FLAT = "Changed the level of {source} by {gain} dB to match {reference}; its EQ already matched."
+FREQUENCY_HZ = "{hz} Hz"  # "60 Hz"
+FREQUENCY_KHZ = "{khz} kHz"  # "9.2 kHz"
+LOG_EQ_LIMITED = "Limited some boosts to {limit} dB, where {source} is much quieter than {reference}."
+LOG_EQ_UNALIGNED = ("{source} and {reference} have little in common, so the phase may not match well. Are they "
+                    "aligned?")
+LOG_EQ_SILENT = "{source} or {reference} is silent, so {source} was left as it is."
 LOG_UPLOADING ="Uploading {source} to MVSEP ({model}, {size} MB)…"
 LOG_UPLOAD_PROGRESS = "Uploaded {percent}% of {source}…"
 LOG_UPLOADED = "Uploaded {source}."
@@ -138,6 +150,7 @@ NO_MEMORY_CHANNELS = "There isn't enough memory to change the channels of {sourc
 NO_MEMORY_GAIN = "There isn't enough memory to change the level of {source}."
 NO_MEMORY_PAN = "There isn't enough memory to pan {source}."
 NO_MEMORY_MIX = "There isn't enough memory to mix {sources}."
+NO_MEMORY_EQ_MATCH = "There isn't enough memory to match the EQ of {source}."
 NO_MEMORY_ALIGN = "There isn't enough memory to align {source}."
 NO_MEMORY_SUBTRACT = "There isn't enough memory to subtract {minus} from {source}."
 NO_MEMORY_MATCH = "There isn't enough memory to match the level of {source}."

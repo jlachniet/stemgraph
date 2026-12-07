@@ -16,7 +16,7 @@ may propose a new category with its own colour, distinct from the others, but as
 | Input | Input | blue-9 |
 | Output | Output | grass-9 |
 | Separate | MVSEP, Split Center/Side, Subtract | purple-9 |
-| Line up | Align, Match Level | orange-9 |
+| Line up | Align, Match EQ, Match Level | orange-9 |
 | Mix | Mix, Gain, Pan, Invert, Map Channels | pink-8 (pink-9 is too bright beside the others) |
 
 A suboption is a node option that only shows while another option is set a certain way: a checkbox that's checked,
@@ -30,3 +30,9 @@ others have.
 An MVSEP node's width fits its model instead: wide enough, in whole grid cells, for every row's caption in full and
 the longest choice in each of its dropdowns, from 13 cells up to 18. Past 18, long choices are cut short. Its width
 changes only when the model does, not as options are chosen.
+
+## Dropdowns
+
+List a dropdown's choices roughly from worst to best: lower to higher sample rate, worse to better resampling,
+coarser to finer resolution, a fast search before an exhaustive one. Auto, where there is one, stays first. Choices
+that aren't better or worse than each other, like Left and Right, go in their natural order.

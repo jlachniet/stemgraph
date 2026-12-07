@@ -65,6 +65,7 @@ THIRD_PARTY_URLS = {
     "paulus_torcoli": "https://arxiv.org/abs/2206.02125",
     "schmalenstroeer": "https://doi.org/10.1109/MMSP.2017.8122278",
     "wang_doclo": "https://doi.org/10.1109/TASLP.2016.2517326",
+    "welch": "https://doi.org/10.1109/TAU.1967.1161901",
 }
 
 

@@ -97,15 +97,17 @@ class Recipes:
     def frames(self, node_id: int, output: int) -> tuple[int, bool]:
         """The longest a node's output can be, in frames at the project's rate, and whether that is exactly how
         long it is. An alignment can move audio later, past the end of what it's aligned to, by as much as only
-        running it tells (see _aligned), so what it feeds is counted at the longest it can be. Any other node's
-        output is as long as its longest source; a result's stems are taken to be as long as what was sent,
-        which MVSEP doesn't promise (see actions/mvsep_run.submit)."""
+        running it tells (see _aligned), so what it feeds is counted at the longest it can be. A Match EQ's output
+        is as long as its audio, and any other node's as its longest source; a result's stems are taken to be as
+        long as what was sent, which MVSEP doesn't promise (see actions/mvsep_run.submit)."""
         node = self.graph.nodes[node_id]
         if node.type_key == "input":
             _, file_rate, _, frames = self._input(node)
             return resampler.resampled_length(frames, file_rate, self.rate), True
         if node.type_key == "align":
             return self._aligned(node, self.graph.output_input(node_id, output))
+        if node.type_key == "eq_match":
+            return self._fed(node_id, 1)
         if node.type_key == "subtract":
             if output >= 1:
                 return self._subtracted(node, self.graph.output_input(node_id, output))

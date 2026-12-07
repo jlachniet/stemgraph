@@ -84,6 +84,7 @@ class StepPlanner(MvsepSteps, AlignSteps):
             "pan": self._require_pan,
             "align": self._require_align,
             "match": self._require_match,
+            "eq_match": self._require_eq_match,
             "subtract": self._require_subtract,
             "mix": self._require_mix,
             "mvsep": self._require_mvsep,

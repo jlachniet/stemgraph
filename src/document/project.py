@@ -4,7 +4,7 @@ A project file is UTF-8 JSON:
 
     {
       "format": "stemgraph-project",
-      "version": 1,
+      "version": 2,
       "nodes": [{"id": 1, "type": "input", "x": 0, "y": 0, "values": {"name": "Song", "file": "stems/a.wav"}}],
       "connections": [{"src": 1, "src_output": 0, "dst": 2, "dst_input": 0}],
       "settings": {"resampling": "exact"},
@@ -33,7 +33,7 @@ from strings import file_text
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
-VERSION = 1
+VERSION = 2  # 2: Match EQ nodes, which 0.1.0 (version 1) can't read
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
 

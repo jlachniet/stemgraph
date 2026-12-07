@@ -147,8 +147,8 @@ def test_canvas_menu_keeps_node_types_in_a_submenu_grouped_by_category(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "mvsep", "split_mid_side", "subtract", None, "align", "match",
-                       None, "gain", "invert", "map_channels", "mix", "pan"]
+    assert entries == ["input", "output", None, "mvsep", "split_mid_side", "subtract", None, "align", "eq_match",
+                       "match", None, "gain", "invert", "map_channels", "mix", "pan"]
 
 
 def test_empty_canvas_hint_floats_in_the_middle_of_the_view(view):
