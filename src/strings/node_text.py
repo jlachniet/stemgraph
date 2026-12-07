@@ -13,6 +13,7 @@ NODE_PAN = "Pan"
 NODE_MATCH = "Match Level"
 NODE_EQ_MATCH = "Match EQ"
 NODE_DYNAMICS_MATCH = "Match Dynamics"
+NODE_MASTERING_MATCH = "Match Mastering"
 NODE_MAP_CHANNELS = "Map Channels"
 # What each node does, shown when hovering over its title
 NODE_INPUT_TIP = "Reads an audio file"
@@ -28,6 +29,7 @@ NODE_PAN_TIP = "Moves the audio toward the left or right"
 NODE_MATCH_TIP = "Matches the volume of an input to a reference"
 NODE_EQ_MATCH_TIP = "Matches the EQ curve of an input to a reference"
 NODE_DYNAMICS_MATCH_TIP = "Matches the limiting and clipping of an input to a reference"
+NODE_MASTERING_MATCH_TIP = "Matches the EQ and dynamics of an input to a reference"
 NODE_MAP_CHANNELS_TIP = "Maps audio channels"
 PORT_AUDIO = "audio"
 PORT_REFERENCE = "reference"
@@ -95,6 +97,10 @@ ALIGN_FIRST = "Align first"  # a Subtract's checkbox
 ALIGN_FIRST_TIP = "Whether to align the audio first"
 MATCH_LEVEL = "Match level"  # a Subtract's and an Align's checkbox
 MATCH_LEVEL_TIP = "Matches the volume"
+MATCH_EQ = "Match EQ"  # a Match Mastering's checkboxes
+MATCH_EQ_TIP = "Matches the EQ curve"
+MATCH_DYNAMICS = "Match dynamics"
+MATCH_DYNAMICS_TIP = "Matches the limiting and clipping"
 # A Match EQ's phase: matched to the reference's in each band, shifted as an analog EQ would, or left alone
 PHASE_CAPTION = "Phase:"
 PHASE_BANDS = "Match per band"

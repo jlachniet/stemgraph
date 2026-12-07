@@ -22,6 +22,8 @@ TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "whiten": (node_text.WHITEN, node_text.WHITEN_TIP),
     "match": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
     "match_level": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
+    "eq": (node_text.MATCH_EQ, node_text.MATCH_EQ_TIP),
+    "dynamics": (node_text.MATCH_DYNAMICS, node_text.MATCH_DYNAMICS_TIP),
 }
 CAPTION_MAX = 0.45  # of a node's width past the indent: longer captions (an MVSEP option's) are cut short
 SUBOPTION_INDENT = GRID  # how far a suboption (one another field shows or hides) sits right of the others

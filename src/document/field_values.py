@@ -137,8 +137,9 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 OFF = "off"
 ON = "on"
 # Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation. "match" is
-# a Subtract's Match level, "match_level" an Align's.
-TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": (), "match_level": ()}
+# a Subtract's Match level, "match_level" an Align's. "eq" and "dynamics" are a Match Mastering's two parts.
+TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": (), "match_level": (),
+           "eq": ("phase", "resolution", "max_boost"), "dynamics": ()}
 UNCHECKED_BY_DEFAULT = {"match_level"}
 # Fields kept on a node but never shown in it, each a checkbox value like TOGGLES ("" checked, OFF unchecked). An
 # Output's "build" is whether a build writes it, chosen in the Build dialog.

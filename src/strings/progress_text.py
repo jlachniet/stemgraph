@@ -68,6 +68,7 @@ SUBTRACT_MORE = "{source} − {count} more"
 SOURCE_MATCHED = "{source} level matched"  # a Match Level's output, as a source: "Vocals level matched"
 SOURCE_EQ_MATCHED = "{source} EQ matched"  # a Match EQ's output, as a source: "Instrumental EQ matched"
 SOURCE_DYNAMICS_MATCHED = "{source} dynamics matched"  # a Match Dynamics' output, as a source
+SOURCE_MASTERING_MATCHED = "{source} mastering matched"  # a Match Mastering's, with both its parts checked
 # A Mix's output, as a source, built up from its sources: "Drums + Bass", and past MIX_NAMED_SOURCES of them,
 # "Drums + Bass + 4 more".
 MIX_ADDED = "{mix} + {source}"

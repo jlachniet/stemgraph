@@ -176,3 +176,14 @@ def test_match_eq_settings_round_trip_and_defaults_are_not_saved():
     graph.set_value(eq.id, "max_boost", "24")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
     assert loaded.nodes[eq.id].values == {"phase": "minimum", "resolution": "3", "max_boost": "24"}
+
+
+def test_match_mastering_checkboxes_round_trip_and_defaults_are_not_saved():
+    graph = Graph()
+    mastering = graph.add_node("mastering_match", 0, 0)
+    graph.set_value(mastering.id, "eq", "")
+    graph.set_value(mastering.id, "dynamics", "off")
+    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {"dynamics": "off"}
+    graph.set_value(mastering.id, "eq", "off")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[mastering.id].values == {"eq": "off", "dynamics": "off"}

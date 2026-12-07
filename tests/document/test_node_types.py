@@ -201,3 +201,18 @@ def test_match_eq_has_reference_and_audio_inputs_and_its_settings_show_once_a_ph
     for name, value in (("phase", "maximum"), ("resolution", "12"), ("max_boost", "12")):
         with pytest.raises(ValueError):
             graph.set_value(eq.id, name, value)
+
+
+def test_match_mastering_matches_eq_and_dynamics_and_shows_the_eq_settings_only_while_matching_eq():
+    graph = Graph()
+    mastering = graph.add_node("mastering_match", 0, 0)
+    assert mastering.type.title == "Match Mastering" and mastering.type.main_input == 1
+    assert mastering.type.inputs == ("reference", "audio") and mastering.type.outputs == ("audio",)
+    assert mastering.shown_fields() == ("eq", "phase", "dynamics")
+    assert mastering.is_on("eq") and mastering.is_on("dynamics")
+    graph.set_value(mastering.id, "phase", "bands")
+    assert mastering.shown_fields() == ("eq", "phase", "resolution", "max_boost", "dynamics")
+    graph.set_value(mastering.id, "eq", "off")
+    assert mastering.shown_fields() == ("eq", "dynamics") and mastering.choice("phase") == "minimum"
+    graph.set_value(mastering.id, "dynamics", "off")
+    assert not mastering.is_on("eq") and not mastering.is_on("dynamics")

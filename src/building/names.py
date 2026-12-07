@@ -93,6 +93,10 @@ def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> 
         return progress_text.SOURCE_EQ_MATCHED.format(source=sources[1])
     if node.type_key == "dynamics_match":
         return progress_text.SOURCE_DYNAMICS_MATCHED.format(source=sources[1])
+    if node.type_key == "mastering_match":  # named for what it matches, if anything
+        named = {(True, True): progress_text.SOURCE_MASTERING_MATCHED, (True, False): progress_text.SOURCE_EQ_MATCHED,
+                 (False, True): progress_text.SOURCE_DYNAMICS_MATCHED, (False, False): "{source}"}
+        return named[node.is_on("eq"), node.is_on("dynamics")].format(source=sources[1])
     return progress_text.SOURCE_OUTPUT.format(source=sources[0], port=graph.output_labels(node.id)[output])
 
 

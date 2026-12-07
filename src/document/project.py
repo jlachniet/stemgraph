@@ -33,7 +33,7 @@ from strings import file_text
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
-VERSION = 2  # 2: Match EQ and Match Dynamics nodes, which 0.1.0 (version 1) can't read
+VERSION = 2  # 2: Match EQ, Match Dynamics and Match Mastering nodes, which 0.1.0 (version 1) can't read
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
 

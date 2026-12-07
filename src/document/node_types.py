@@ -85,6 +85,11 @@ NODE_TYPES = {
         node_text.NODE_DYNAMICS_MATCH, node_text.NODE_DYNAMICS_MATCH_TIP,
         (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (node_text.PORT_AUDIO,), main_input=1,
     ),
+    "mastering_match": NodeType(
+        node_text.NODE_MASTERING_MATCH, node_text.NODE_MASTERING_MATCH_TIP,
+        (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (node_text.PORT_AUDIO,),
+        fields=("eq", "phase", "resolution", "max_boost", "dynamics"), width=9, main_input=1,
+    ),
     "gain": NodeType(node_text.NODE_GAIN, node_text.NODE_GAIN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
                      fields=("gain",)),
     "pan": NodeType(node_text.NODE_PAN, node_text.NODE_PAN_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
