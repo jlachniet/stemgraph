@@ -16,7 +16,7 @@ from mvsep.api import mvsep
 
 _file_hashes: dict[tuple, str] = {}  # (file key, size, modification time) -> sha256 of the file's contents
 # result key -> how long its audio turned out to be, in frames, when longer than planned for (see
-# build_mvsep.submit), so that the next build prices it at that length
+# actions/mvsep_run.submit), so that the next build prices it at that length
 measured_frames: dict[str, int] = {}
 
 
@@ -100,7 +100,7 @@ class Recipes:
         long it is. An alignment can move audio later, past the end of what it's aligned to, by as much as only
         running it tells (see _aligned), so what it feeds is counted at the longest it can be. Any other node's
         output is as long as its longest source; a result's stems are taken to be as long as what was sent,
-        which MVSEP doesn't promise (see build_mvsep.submit)."""
+        which MVSEP doesn't promise (see actions/mvsep_run.submit)."""
         node = self.graph.nodes[node_id]
         if node.type_key == "input":
             _, file_rate, _, frames = self._input(node)
@@ -140,24 +140,6 @@ class Recipes:
         return self._fed(node.id, index)
 
 
-def result_key(graph: Graph, node_id: int) -> str | None:
-    """The key an MVSEP node's result is saved under (see mvsep/store), or None if it can't be known yet
-    (an input file missing or unreadable, or nothing connected)."""
-    feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
-    file_info = {}
-    for node in graph.nodes.values():
-        if node.type_key == "input" and node.values.get("file"):
-            try:
-                rate, channels, frames = audio.info(node.values["file"])
-            except audio.AudioError:
-                continue
-            file_info[file_key(node.values["file"])] = (node.values["file"], rate, channels, frames)
-    try:
-        return Recipes(graph, feeds, file_info).key(node_id)
-    except Unknown:
-        return None
-
-
 # Bump when a change to the alignment searches changes what they find, so that alignments saved before are searched
 # for again.
 ALIGNMENT_SEARCH = 1
@@ -182,9 +164,3 @@ def alignment_key(recipes: Recipes, source: tuple[int, int], reference: tuple[in
         return None
     text = json.dumps(recipe, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-
-
-
-

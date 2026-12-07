@@ -16,7 +16,6 @@ CACHE_COARSE = 8     # coarse slices kept while searching
 DRIFT_MARGIN = 65536  # frames kept past the file in a coarse signal (its low-pass tails further out are bounded)
 
 
-
 class CoarseLevels:
     """For DriftSearch: its coarse levels of detail, made by low-passing and decimating both files."""
 

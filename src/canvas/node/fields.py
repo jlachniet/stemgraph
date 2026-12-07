@@ -179,11 +179,3 @@ class CheckField(QCheckBox):
         label = QRect(CHECK_BOX_SIZE + CAPTION_GAP, 0, self.width(), self.height())
         painter.drawText(label, Qt.AlignLeft | Qt.AlignVCenter, self.text())
         painter.end()
-
-
-
-
-
-
-
-

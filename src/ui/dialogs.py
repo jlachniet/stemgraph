@@ -70,8 +70,7 @@ def choose_export_folder(parent, start: str) -> str:
 def choose_build(parent, graph: Graph, name: str, folder: str,
                  chosen_format: formats.Export) -> export.BuildChoice | None:
     """Show the Build dialog: the Outputs to build, the folder and the format. None if cancelled."""
-    return export.choose(parent, graph, name, folder, chosen_format,
-                         lambda dialog, start: choose_export_folder(dialog, start))
+    return export.choose(parent, graph, name, folder, chosen_format, choose_export_folder)
 
 
 def ask_to_move_to_trash(parent, text: str, button: str) -> bool:

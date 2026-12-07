@@ -6,7 +6,6 @@ from canvas.wires import PortItem, WireItem
 DIMMED_OPACITY = 0.35  # while a wire is dragged, the nodes it can't connect to fade to this
 
 
-
 class SceneWires:
     """For EditorScene: dragging wires between ports, and keeping wires in step with the graph."""
 

@@ -187,9 +187,27 @@ def run(plan, folder, fake, cancelled=lambda: False, started=None, shown=None):
     return ok, labels, lines
 
 
+def result_key(graph: Graph, node_id: int) -> str | None:
+    """The key an MVSEP node's result is saved under (see mvsep/store), as a build works it out, or None if it
+    can't be known yet (an input file missing or unreadable, or nothing connected)."""
+    feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
+    file_info = {}
+    for node in graph.nodes.values():
+        if node.type_key == "input" and node.values.get("file"):
+            try:
+                rate, channels, frames = audio.info(node.values["file"])
+            except audio.AudioError:
+                continue
+            file_info[recipes.file_key(node.values["file"])] = (node.values["file"], rate, channels, frames)
+    try:
+        return recipes.Recipes(graph, feeds, file_info).key(node_id)
+    except recipes.Unknown:
+        return None
+
+
 def save_result(cache: ResultStore, g: Graph, node_id: int, model: str = "40") -> Result:
     """Put a result of the node's audio in the per-user store, as an earlier build would have."""
-    key = recipes.result_key(g, node_id)
+    key = result_key(g, node_id)
     source = g.nodes[next(c.src for c in g.connections if c.dst == node_id)]
     data, rate = soundfile.read(source.values["file"], dtype="float32")
     folder = cache.begin(key)

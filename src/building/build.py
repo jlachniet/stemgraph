@@ -165,10 +165,6 @@ def _name_problems(outputs: list[Node], names: dict[int, str], export: formats.E
     return problems
 
 
-
-
-
-
 def existing_files(plan: Plan, folder: str) -> list[str]:
     """The plan's export files that already exist in `folder`."""
     return [name for name in plan.files if os.path.lexists(os.path.join(folder, name))]

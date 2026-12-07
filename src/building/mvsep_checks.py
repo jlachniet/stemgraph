@@ -72,7 +72,7 @@ def check_mvsep_nodes(graph: Graph, needed: set[int], needed_ports: set[tuple[in
             frames = measured_frames[key]
         if not exact:
             # It may turn out shorter, so it's only refused for MVSEP's limits once it's known (see
-            # build_mvsep.submit): the most it can cost is what audio at those limits would.
+            # actions/mvsep_run.submit): the most it can cost is what audio at those limits would.
             frames = min(frames, _largest_sendable(recipes.rate))
         seconds = frames / recipes.rate
         pending = cache.pending(key) if cache else None

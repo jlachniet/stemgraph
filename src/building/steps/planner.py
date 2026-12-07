@@ -184,6 +184,3 @@ class StepPlanner(MvsepSteps, AlignSteps):
             self.steps.append(Step(progress_text.STEP_MIX.format(sources=name), processing.mix(tracks, key, name),
                                    uses=tracks, makes=(key,)))
         return key
-
-
-

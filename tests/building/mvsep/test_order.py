@@ -1,29 +1,28 @@
 import os
 
-from building import recipes
 from building.build import make_plan
 from building.plan import COLLECT, SUBMIT
 from document.graph import Graph
-from mvsep_helpers import add_input, add_mvsep, add_output, song_graph, tone
+from mvsep_helpers import add_input, add_mvsep, add_output, result_key, song_graph, tone
 from strings import progress_text
 
 
 def test_keys_follow_what_decides_the_result_and_nothing_else(tmp_path, models):
     g, song, mvsep_node = song_graph(tmp_path, models)
-    key = recipes.result_key(g, mvsep_node)
+    key = result_key(g, mvsep_node)
     assert key and len(key) == 64
 
     g.set_value(song, "name", "Renamed")
     g.move_node(mvsep_node, 999, 999) if hasattr(g, "move_node") else None
     tone(tmp_path / "copy.wav")  # the same audio in another file
     g.set_value(song, "file", str(tmp_path / "copy.wav"))
-    assert recipes.result_key(g, mvsep_node) == key
+    assert result_key(g, mvsep_node) == key
 
     g.set_value(mvsep_node, "add_opt3", "1")
-    assert recipes.result_key(g, mvsep_node) != key
+    assert result_key(g, mvsep_node) != key
     g.set_value(mvsep_node, "add_opt3", "0")
     g.set_setting("rate", "48000")
-    assert recipes.result_key(g, mvsep_node) != key
+    assert result_key(g, mvsep_node) != key
     g.set_setting("rate", "")
     edited = tmp_path / "copy.wav"
     modified = os.stat(edited).st_mtime_ns
@@ -31,7 +30,7 @@ def test_keys_follow_what_decides_the_result_and_nothing_else(tmp_path, models):
     # Hashes are remembered by size and modification time, and this file keeps its size: date the edit a second
     # later, so that it doesn't land in the same tick of the file system's clock.
     os.utime(edited, ns=(modified + 1_000_000_000, modified + 1_000_000_000))
-    assert recipes.result_key(g, mvsep_node) != key
+    assert result_key(g, mvsep_node) != key
 
 
 def test_keys_cover_the_processing_before_mvsep(tmp_path, models):
@@ -40,9 +39,9 @@ def test_keys_cover_the_processing_before_mvsep(tmp_path, models):
     invert = g.add_node("invert", 100, 0)
     g.connect(song, 0, invert.id, 0)
     mvsep_node = add_mvsep(g, models, invert.id)
-    key = recipes.result_key(g, mvsep_node)
+    key = result_key(g, mvsep_node)
     g.set_value(invert.id, "channels", "left")
-    assert recipes.result_key(g, mvsep_node) != key
+    assert result_key(g, mvsep_node) != key
 
 
 def test_mvsep_jobs_start_first_and_local_work_runs_while_mvsep_processes(tmp_path, models, cache):

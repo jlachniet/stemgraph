@@ -26,7 +26,6 @@ CLIP_ROWS = 8  # a longer list of clipping files scrolls
 MAX_TURN_DOWN = 60.0  # dB
 
 
-
 def turn_down_default(peak: float) -> float:
     """What the clipping prompt suggests turning every file down by, for a loudest peak of `peak` dBFS: the whole dB
     that brings it to 0 dBFS or below (2.96 dB gives 3). Rounded first, so that 3.0000000001 dB still gives 3."""

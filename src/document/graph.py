@@ -111,11 +111,19 @@ class Graph(GrowingInputs, Fragments):
             self._close_gaps(dst, empty)
 
     def remove_node(self, node_id: int) -> None:
+        self.remove([node_id], ())
+
+    def remove(self, node_ids, connections) -> None:
+        """Remove nodes, with their wires, and connections, all at once. One at a time wouldn't do: closing the gaps
+        one leaves in a growing node renumbers the wires left, which then no longer match those still to remove."""
         empty = self._empty_inputs()
-        del self.nodes[node_id]
-        fed = {c.dst for c in self.connections if c.src == node_id}
-        self.connections = {c for c in self.connections if node_id not in (c.src, c.dst)}
-        for dst in fed:
+        node_ids = set(node_ids) & set(self.nodes)
+        connections = set(connections)
+        gone = {c for c in self.connections if c in connections or c.src in node_ids or c.dst in node_ids}
+        for node_id in node_ids:
+            del self.nodes[node_id]
+        self.connections -= gone
+        for dst in {c.dst for c in gone}:
             self._close_gaps(dst, empty)
 
     def can_connect(self, src: int, src_output: int, dst: int, dst_input: int) -> bool:
@@ -158,10 +166,7 @@ class Graph(GrowingInputs, Fragments):
         return self.can_connect(src, src_output, dst, self.input_count(dst) - 1)
 
     def disconnect(self, connection: Connection) -> None:
-        if connection in self.connections:
-            empty = self._empty_inputs()
-            self.connections.discard(connection)
-            self._close_gaps(connection.dst, empty)
+        self.remove((), [connection])
 
     def state(self) -> tuple:
         """Everything about the graph that saving would record, as a hashable value. Blank values are left out, so
@@ -195,9 +200,6 @@ class Graph(GrowingInputs, Fragments):
                 seen.add(node_id)
                 stack.extend(c.dst for c in self.connections if c.src == node_id)
         return False
-
-
-
 
 
 def load_fragment(data) -> Graph | None:

@@ -32,14 +32,6 @@ MARGIN = 16
 TOP_MARGIN = 8  # the title bar already sets the dialog's contents apart
 
 
-
-
-
-
-
-
-
-
 class BuildThread(QThread):
     step_started = Signal(int, str)
     activity = Signal(str)  # what the build is waiting on: an ACTIVITY_ string

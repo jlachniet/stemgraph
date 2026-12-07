@@ -115,6 +115,22 @@ def test_undo_restores_wires(view):
     assert len(scene.wire_items) == 1
 
 
+def test_deleting_several_wires_into_a_mix_deletes_each(view):
+    for y in (0, 96, 192):
+        add_node(view, "input", 0, y)
+    add_node(view, "mix", 480, 0)
+    scene = view.scene()
+    *inputs, mix = node_items(view)
+    for item in inputs:
+        scene.graph.add_source(item.node.id, 0, mix.node.id)
+    scene.sync_wires()
+    scene.clearSelection()
+    for connection, wire in scene.wire_items.items():
+        wire.setSelected(connection.src != inputs[2].node.id)
+    scene.delete_selected()
+    assert [c.src for c in scene.graph.connections] == [inputs[2].node.id]
+
+
 def test_copy_and_paste_steps_further_each_time(view):
     add_node(view, "output", 0, 0)
     scene = view.scene()

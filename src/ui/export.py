@@ -54,8 +54,6 @@ def rate_label(rate: int) -> str:
     return RATE_LABELS.get(rate) or f"{rate / 1000:g} kHz"
 
 
-
-
 class BuildDialog(QDialog):
     """Chooses the folder, the Outputs to build (an OutputList of them, in build order, named as by
     building/names.py), and the format; each format's options sit below it, indented by a grid cell (see

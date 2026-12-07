@@ -16,7 +16,6 @@ from document.project import (
     path_from_file,
     path_to_file,
     save,
-    snapshot,
 )
 from project_helpers import project_text
 
@@ -39,7 +38,7 @@ def test_round_trip(tmp_path):
     graph = sample(tmp_path.as_posix())
     save(graph, ViewState(1.5, 12.5, -48), path)
     loaded, view = load(path)
-    assert snapshot(loaded) == snapshot(graph)
+    assert loaded.state() == graph.state()
     assert view == ViewState(1.5, 12.5, -48)
     data = json.loads(open(path, encoding="utf-8").read())  # plain JSON
     assert data["format"] == FORMAT and "mvsep_results" not in data and "alignments" not in data
@@ -55,7 +54,7 @@ def test_an_output_left_out_of_builds_stays_left_out(tmp_path):
     graph.set_value(out.id, "build", "off")
     save(graph, ViewState(), path)
     loaded, _ = load(path)
-    assert not loaded.nodes[out.id].builds and snapshot(loaded) == snapshot(graph)
+    assert not loaded.nodes[out.id].builds and loaded.state() == graph.state()
 
 
 def test_a_file_that_is_not_json_is_not_a_project(tmp_path):
@@ -102,16 +101,16 @@ def test_missing_view_uses_defaults():
     assert view == ViewState()
 
 
-def test_snapshot_ignores_edits_that_were_undone():
+def test_state_ignores_edits_that_were_undone():
     graph = Graph()
     node = graph.add_node("output", 0, 0)
-    before = snapshot(graph)
+    before = graph.state()
     graph.move_node(node.id, 240, 0)
     graph.set_value(node.id, "name", "x")
-    assert snapshot(graph) != before
+    assert graph.state() != before
     graph.move_node(node.id, 0, 0)
     graph.set_value(node.id, "name", "")
-    assert snapshot(graph) == before
+    assert graph.state() == before
 
 
 def test_failed_save_keeps_existing_file(tmp_path, monkeypatch):

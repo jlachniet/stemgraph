@@ -182,13 +182,13 @@ class EditorScene(SceneInputs, SceneMapping, SceneWires, SceneMenus, MvsepEdits,
         self.nodes_changed.emit()
 
     def delete_selected(self) -> None:
-        for item in self.selectedItems():
-            if isinstance(item, WireItem):
-                self.graph.disconnect(item.connection)
-            elif isinstance(item, NodeItem):
-                self.graph.remove_node(item.node.id)
-                del self.node_items[item.node.id]
-                self.removeItem(item)
+        selected = self.selectedItems()
+        nodes = [item for item in selected if isinstance(item, NodeItem)]
+        self.graph.remove([item.node.id for item in nodes], [item.connection for item in selected
+                                                              if isinstance(item, WireItem)])
+        for item in nodes:
+            del self.node_items[item.node.id]
+            self.removeItem(item)
         self.sync_wires()
         self.nodes_changed.emit()
         self.edited.emit()
@@ -207,4 +207,3 @@ class EditorScene(SceneInputs, SceneMapping, SceneWires, SceneMenus, MvsepEdits,
 
     def _selected_ids(self) -> list[int]:
         return [item.node.id for item in self.selectedItems() if isinstance(item, NodeItem)]
-

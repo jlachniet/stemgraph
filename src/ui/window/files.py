@@ -6,7 +6,7 @@ from pathlib import Path
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog
 
-from document.project import EXTENSION, ProjectError, ViewState, load, save, snapshot
+from document.project import EXTENSION, ProjectError, ViewState, load, save
 from preferences import app_settings, new_graph
 from strings import app_text, file_text
 from ui import dialogs
@@ -15,7 +15,6 @@ from ui.window.recent import same_file
 PROJECT_FILTER = file_text.PROJECT_FILTER.format(extension=EXTENSION)
 OPEN_FILTER = PROJECT_FILTER + ";;" + file_text.ALL_FILES_FILTER  # loading checks the contents, so any file will do
 LAST_PROJECT_DIR_KEY = "last_project_dir"  # QSettings key: folder the project dialogs last used
-
 
 
 class ProjectFiles:
@@ -83,7 +82,7 @@ class ProjectFiles:
             if folder:
                 self._store_export_dir(path, folder)  # Save As keeps the export folder
         self.path = path
-        self._saved = snapshot(graph)
+        self._saved = graph.state()
         self._update_title()
         self._add_recent(path)
         return True

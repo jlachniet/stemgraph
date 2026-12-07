@@ -196,5 +196,3 @@ class MvsepRunner(Uploads, Downloads):
             else:  # not found: gone, or never was
                 self.store.clear_pending(job.key)
                 self._fail(job, BuildFailure(progress_text.MVSEP_RESULT_GONE.format(source=job.source)))
-
-

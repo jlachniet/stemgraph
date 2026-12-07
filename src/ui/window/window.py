@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QDialogButtonBox, QMainWindow
 from alignment.alignments import AlignmentStore
 from canvas.view.view import EditorView
 from document.graph import Graph
-from document.project import EXTENSION, ViewState, snapshot
+from document.project import EXTENSION, ViewState
 from mvsep.api.catalog import data_folder
 from mvsep.store.store import ResultStore
 from preferences import cache_limit, new_graph
@@ -58,7 +58,7 @@ class MainWindow(ProjectFiles, Menus, RecentFiles, BuildCommand, QMainWindow):
         self.view.build_requested.connect(self.build)
         self.view.files_dropped.connect(self.add_files)
         self.setAcceptDrops(True)  # files dropped outside the canvas, such as on the start panel
-        self._saved = snapshot(self.view.scene().graph)
+        self._saved = self.view.scene().graph.state()
         self._export_dir: str | None = None  # folder the open project was built to in this session
         self._update_title()
 
@@ -72,7 +72,7 @@ class MainWindow(ProjectFiles, Menus, RecentFiles, BuildCommand, QMainWindow):
         self._update_edit_actions()
 
     def is_modified(self) -> bool:
-        return snapshot(self.view.scene().graph) != self._saved
+        return self.view.scene().graph.state() != self._saved
 
     def _display_name(self) -> str:
         return Path(self.path).stem if self.path else app_text.UNTITLED
@@ -86,7 +86,7 @@ class MainWindow(ProjectFiles, Menus, RecentFiles, BuildCommand, QMainWindow):
         self._close_panel()
         self.view.set_graph(graph, view)
         self.path = path
-        self._saved = snapshot(graph)
+        self._saved = graph.state()
         self._export_dir = None
         self._update_title()
 
@@ -175,12 +175,3 @@ class MainWindow(ProjectFiles, Menus, RecentFiles, BuildCommand, QMainWindow):
         if pos is None:
             pos = self.view.mapToScene(self.view.viewport().rect().center())
         scene.add_inputs(files, pos)
-
-
-
-
-
-
-
-
-

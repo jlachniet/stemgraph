@@ -3,7 +3,7 @@ import json
 import pytest
 
 from document.graph import Graph
-from document.project import ProjectError, ViewState, dumps, loads, snapshot
+from document.project import ProjectError, ViewState, dumps, loads
 from project_helpers import project_text
 
 
@@ -19,7 +19,7 @@ def test_settings_round_trip_and_defaults_are_not_saved():
     graph.set_setting("resampling", "")
     graph.set_setting("rate", "")
     assert "settings" not in json.loads(dumps(graph, ViewState(), "."))
-    assert snapshot(graph) == snapshot(Graph())
+    assert graph.state() == Graph().state()
 
 
 def test_project_without_settings_uses_the_defaults():
@@ -45,7 +45,7 @@ def test_algorithm_round_trips_and_auto_is_not_saved():
     untouched.add_node("split_mid_side", 0, 0)
     graph.set_value(split.id, "algorithm", "")  # back to Auto: saves the same as never choosing
     assert "algorithm" not in json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"]
-    assert snapshot(graph) == snapshot(untouched)
+    assert graph.state() == untouched.state()
 
 
 def test_invert_channels_round_trip_and_both_is_not_saved():
@@ -130,7 +130,7 @@ def test_mix_round_trips():
     for index, source in enumerate(reversed(sources)):
         graph.connect(source.id, 0, mix.id, index)
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert snapshot(loaded) == snapshot(graph)
+    assert loaded.state() == graph.state()
 
 
 def test_rejects_unknown_algorithm():
@@ -150,7 +150,7 @@ def test_mvsep_nodes_keep_their_model_options_and_outputs():
     data = json.loads(dumps(graph, ViewState(), "."))
     assert data["nodes"][0]["outputs"] == [["vocals", "Vocals"], ["instrum", "Instrumental"]]
     loaded, _ = loads(json.dumps(data), ".")
-    assert snapshot(loaded) == snapshot(graph)
+    assert loaded.state() == graph.state()
 
 
 @pytest.mark.parametrize("outputs", [None, "x", [["a/b", "A"]], [["a", "A"], ["a", "B"]]])

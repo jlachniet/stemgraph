@@ -1,8 +1,9 @@
 """Alignments found by builds, kept on this computer so that a build doesn't search for one again. No Qt.
 
 Only what an alignment found is kept, never the aligned audio: the speed, lag and polarity that take the source to
-the reference, which the build applies again in a moment (see align_actions.align). An alignment is found by its key: a
-hash of everything that decides it (see recipes.alignment_key), so it's used again whatever node asks for it.
+the reference, which the build applies again in a moment (see building/actions/align.py). An alignment is found
+by its key: a hash of everything that decides it (see recipes.alignment_key), so it's used again whatever node
+asks for it.
 
 They're kept in one file in stemgraph's data folder, whichever project found them, up to MAX_ENTRIES of them: past
 that, those used longest ago are forgotten, and searched for again if they're needed.

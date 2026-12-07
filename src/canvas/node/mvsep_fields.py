@@ -99,7 +99,6 @@ class MvsepFields:
             field = ChoiceField()
             for key, label in option_field.options:
                 field.addItem(label, key)
-            field.view().setMinimumWidth(field.view().sizeHintForColumn(0) + GRID // 2)
             field.setCurrentIndex(max(field.findData(current[option_field.name]), 0))
             field.setToolTip(option_field.label)
             name = option_field.name

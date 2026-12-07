@@ -48,11 +48,6 @@ class ViewState:
     center_y: float = 0.0
 
 
-def snapshot(graph: Graph) -> tuple:
-    """Everything about a graph that saving would record. Two graphs with equal snapshots save the same."""
-    return graph.state()
-
-
 # --- Paths ---
 
 def _slashes(path: str) -> str:
@@ -101,9 +96,7 @@ def dumps(graph: Graph, view: ViewState, project_path: str) -> str:
     settings = {name: graph.setting(name) for name in SETTINGS if graph.setting(name)}  # in SETTINGS order
     if settings:
         data["settings"] = settings
-    data |= {
-        "view": {"zoom": view.zoom, "center": [round(view.center_x, 2), round(view.center_y, 2)]},
-    }
+    data["view"] = {"zoom": view.zoom, "center": [round(view.center_x, 2), round(view.center_y, 2)]}
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 

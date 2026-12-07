@@ -13,7 +13,6 @@ ALIGN_START = 64     # a local search first splits its sample into this many pie
 ALIGN_ROUNDS = 60    # and halves them at most this often, which is past float64 resolution
 
 
-
 def local_maximum(model, low: float, high: float, curvature: float, best: float,
                    tolerance: float) -> tuple[float, float]:
     """(φ, r there) with the largest |r| for low ≤ φ ≤ high, where model(φ) gives r and r′ and |r″| ≤ curvature.

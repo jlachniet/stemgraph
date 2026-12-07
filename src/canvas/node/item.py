@@ -74,21 +74,20 @@ class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsIte
                     self.suboptions.add(name)
                 self._add_field(name)
         self._place_fields()
-        self.title_tip = self._add_title_tip()
+        self._add_title_tip()
         self.inputs: list[PortItem] = []
         self.outputs: list[PortItem] = []
         self.output_labels: tuple[str, ...] = ()
         self.output_rows: list[int] = []  # the port row of each output
         self.set_ports(input_count, output_labels, output_rows)
 
-    def _add_title_tip(self) -> QGraphicsRectItem:
+    def _add_title_tip(self) -> None:
         """An invisible item over the title bar that says what the node does when hovered over. It takes no clicks,
         so they reach the node."""
         tip = QGraphicsRectItem(0, 0, self.width, GRID, self)
         tip.setPen(Qt.NoPen)
         tip.setAcceptedMouseButtons(Qt.NoButton)
         tip.setToolTip(self.node.type.tip)
-        return tip
 
     def _shown(self) -> tuple[str, ...]:
         """The fields shown, top to bottom."""
@@ -171,12 +170,10 @@ class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsIte
         painter.restore()
 
         outline = PORT if self.drop_target else SELECTED if self.isSelected() else NODE_BORDER
-        if outline == NODE_BORDER:  # the strip covers the inner half of the plain border
-            self._paint_outline(painter, outline)
-            self._paint_strip(painter, 0)
-        else:  # but sits just inside a highlighted one, so neither hides the other
-            self._paint_outline(painter, outline)
-            self._paint_strip(painter, OUTLINE_WIDTH / 2)
+        self._paint_outline(painter, outline)
+        # The strip covers the inner half of the plain border, but sits just inside a highlighted one, so neither
+        # hides the other.
+        self._paint_strip(painter, 0 if outline == NODE_BORDER else OUTLINE_WIDTH / 2)
 
         title_text = title.translated(0, TITLE_TEXT_DROP)  # centred below the category strip, not in the whole bar
         painter.setPen(TEXT)

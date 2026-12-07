@@ -16,9 +16,10 @@ from build_helpers import (
     set_alignment,
     tone,
 )
-from building import names, plan, recipes
+from building import names, plan
 from building.build import make_plan
 from document.graph import Graph
+from mvsep_helpers import result_key
 
 
 @pytest.mark.parametrize("algorithm, whiten", [("", ""), ("subsample", ""), ("subsample", "off")])
@@ -176,7 +177,7 @@ def test_an_align_outputs_result_key_does_not_depend_on_its_other_inputs(tmp_pat
         g.add_source(add_input(g, "B", files["b"]), 0, node)
         mvsep_node = g.add_node("mvsep", 500, 0)
         g.connect(node, 1 if with_a else 0, mvsep_node.id, 0)
-        return recipes.result_key(g, mvsep_node.id)
+        return result_key(g, mvsep_node.id)
 
     assert key(True) == key(False) is not None
 

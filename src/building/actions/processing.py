@@ -115,20 +115,6 @@ def subtract(source: tuple, minuses: tuple, key: tuple, name: str, minus_name: s
     return action
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def remove_file(path: str) -> None:
     try:
         os.remove(path)

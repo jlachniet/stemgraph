@@ -53,22 +53,10 @@ class Model:
     fields: list[OptionField]
     outputs: dict[str, str]                     # output key -> label, before variants and overrides
     variants: list[tuple[dict[str, str], dict[str, str]]] = field(default_factory=list)  # (match, outputs)
-    help_url: str = ""                          # MVSEP's page about the model, if it has one (see mvsep_parse.help_url)
+    help_url: str = ""                          # MVSEP's page about the model, if it has one (see parse.help_url)
 
     def field(self, name: str) -> OptionField | None:
         return next((f for f in self.fields if f.name == name), None)
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def values(model: Model, chosen: dict[str, str]) -> dict[str, str]:

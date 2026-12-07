@@ -29,6 +29,14 @@ def test_mix_closes_gaps():
     assert graph.nodes[mix].values == {}
 
 
+def test_removing_several_wires_into_a_mix_at_once_removes_each():
+    graph, (a, b, c, mix) = make("input", "input", "input", "mix")
+    for index, source in enumerate((a, b, c)):
+        graph.connect(source, 0, mix, index)
+    graph.remove((), [Connection(a, 0, mix, 0), Connection(b, 0, mix, 1)])
+    assert graph.sources(mix) == [Connection(c, 0, mix, 0)]
+
+
 def test_mix_has_no_signs():
     graph, (mix,) = make("mix")
     with pytest.raises(ValueError):

@@ -15,7 +15,6 @@ from ui.audio_files import AUDIO_FILTER
 INPUT_SPACING = (len(NODE_TYPES["input"].fields) + 3) * GRID  # between added Inputs: their height and a cell
 
 
-
 class SceneInputs:
     """For EditorScene: adding Inputs from audio files, and dropping a file on an Input."""
 

@@ -27,9 +27,8 @@ class Result:
     gains: dict[str, float] = field(default_factory=dict)  # output key -> its stem's gain (see `encode`)
 
     def to_json(self) -> dict:
-        data = {"model": self.model, "model_name": self.model_name, "options": self.options, "job": self.job,
+        return {"model": self.model, "model_name": self.model_name, "options": self.options, "job": self.job,
                 "date": self.date, "outputs": self.outputs, "gains": self.gains}
-        return data
 
     @classmethod
     def from_json(cls, key: str, data) -> "Result":

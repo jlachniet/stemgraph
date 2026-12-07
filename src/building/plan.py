@@ -81,7 +81,7 @@ class PaidJob:
 class MvsepNode:
     """What a build does for an MVSEP node: use a saved result, pick up a job, or start one."""
 
-    key: str                                        # see result_key
+    key: str                                        # see Recipes.key
     cached: Result | None = None
     pending: str | None = None                      # the MVSEP job hash of a job an earlier build started
     evicted: str | None = None                      # when, if `pending` is the job of a result moved to the

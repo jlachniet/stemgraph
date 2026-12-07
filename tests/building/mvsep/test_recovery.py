@@ -4,7 +4,7 @@ import threading
 from building import recipes
 from building.build import make_plan
 from building.plan import ERROR, INFO, WARNING, PaidJob
-from mvsep_helpers import run, song_graph, tone
+from mvsep_helpers import result_key, run, song_graph, tone
 from strings import progress_text
 
 
@@ -62,7 +62,7 @@ def test_audio_longer_than_confirmed_is_not_sent(tmp_path, models, cache, fake):
 def test_audio_found_longer_than_estimated_is_estimated_at_that_length_next_time(tmp_path, models, cache,
                                                                                  monkeypatch):
     g, _, mvsep_node = song_graph(tmp_path, models)
-    monkeypatch.setitem(recipes.measured_frames, recipes.result_key(g, mvsep_node), 44100 * 121)
+    monkeypatch.setitem(recipes.measured_frames, result_key(g, mvsep_node), 44100 * 121)
     assert make_plan(g, models, cache, True).credits == 2
 
 

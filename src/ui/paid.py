@@ -30,7 +30,7 @@ def length_text(seconds: float) -> str:
 
 def total_text(credits: int, exact: bool = True) -> str:
     """What a build costs in credits, or at most if not `exact`, and about what that is in US dollars (at
-    mvsep_models.CREDIT_PRICE)."""
+    models.CREDIT_PRICE)."""
     money = dollars(credits * models.CREDIT_PRICE)
     if credits == 1:
         return (mvsep_text.PAID_TOTAL_ONE if exact else mvsep_text.PAID_TOTAL_AT_MOST_ONE).format(money=money)

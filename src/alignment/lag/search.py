@@ -165,12 +165,6 @@ def _global_maximum(values: np.ndarray, first: int, curve, cancelled) -> tuple[f
     return float(lag), value
 
 
-
-
-
-
-
-
 def shift(x: np.ndarray, lag: float, cancelled: Callable[[], bool] | None = None) -> np.ndarray:
     """`x` moved `lag` frames later (earlier if negative).
 

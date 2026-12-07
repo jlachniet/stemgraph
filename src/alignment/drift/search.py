@@ -228,5 +228,3 @@ class DriftSearch(CoarseLevels, FinalSearch):
         phi, value = local_maximum(found.model(centre, 1.0), low, high, self.full.k_tau,
                                     self.best * math.sqrt(found.norm2), self.full.round)
         self.offer(found, centre + phi, value)
-
-

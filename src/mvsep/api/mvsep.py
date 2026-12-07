@@ -1,9 +1,9 @@
 """MVSEP (https://mvsep.com), the paid audio processing service: its list of models, what each costs and outputs, and
 its API. No Qt; the standard library only.
 
-Nothing about MVSEP's offer is built in. The models, their options, outputs and credit multipliers come from its
-public list of algorithms, and the price of a credit from its plans page, read when needed. If any of that can't
-be read, whatever needs it fails, rather than guess: a guess could undersell what a build costs.
+The models, their options, outputs and credit multipliers come from MVSEP's public list of algorithms, never built
+in: a model whose price can't be read is left out rather than guessed at, as a guess could undersell what a build
+costs. Only the approximate dollar price of a credit is built in (see models.CREDIT_PRICE).
 
 The API token is sent in the body of POST requests, or the query of GET requests, always over HTTPS. It never
 appears in an exception's message, so it can't end up in a log.
@@ -217,7 +217,3 @@ def download(url: str, path: str, cancelled: Callable[[], bool] | None = None) -
             raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE) from None
 
     web.retrying(attempt, cancelled)
-
-
-
-

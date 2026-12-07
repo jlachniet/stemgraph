@@ -18,7 +18,7 @@ WARNING = "warning"
 class Job:
     """One job to get from MVSEP."""
 
-    key: str                       # see recipes.result_key
+    key: str                       # see recipes.Recipes.key
     source: str                    # what is processed, as the log names it: "Song"
     model: str                     # MVSEP's render_id
     model_name: str

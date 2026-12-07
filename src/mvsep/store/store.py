@@ -1,7 +1,7 @@
 """Results from MVSEP, kept on this computer so that nothing paid for is ever processed twice. No Qt.
 
 A result is found by its key: a hash of everything that decides it (see
-recipes.result_key). The store is a folder in stemgraph's data folder that holds every result made
+recipes.Recipes.key). The store is a folder in stemgraph's data folder that holds every result made
 on this computer, whichever project made it: <key>/manifest.json and one <key>/<output>.flac per stem. It also holds:
 
 - a record of each job started on MVSEP and not yet downloaded (pending/<key>.json), so that a cancelled or crashed
