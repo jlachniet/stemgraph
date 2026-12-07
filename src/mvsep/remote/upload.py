@@ -5,7 +5,7 @@ import queue
 
 from dsp.audio import Cancelled
 from mvsep.api import web
-from mvsep.remote.jobs import INFO, Job, build_error, megabytes, remove_quietly
+from mvsep.remote.jobs import INFO, Job, build_error, megabytes, quarters, remove_quietly
 from strings import progress_text
 
 
@@ -50,12 +50,5 @@ class Uploads:
         self._poll(job)
 
     def _upload_progress(self, job: Job):
-        """Logs how much of a job's audio has been sent, at each quarter: "Uploaded 25% of Song…"."""
-        logged = [0]
-
-        def progress(sent: int, total: int) -> None:
-            quarter = 4 * sent // total if total else 0
-            if 0 < quarter < 4 and quarter > logged[0]:  # all of it is logged as uploaded, once MVSEP has it
-                logged[0] = quarter
-                self.log(INFO, progress_text.LOG_UPLOAD_PROGRESS.format(source=job.source, percent=25 * quarter))
-        return progress
+        return quarters(lambda percent: self.log(INFO, progress_text.LOG_UPLOAD_PROGRESS.format(
+            source=job.source, percent=percent)))

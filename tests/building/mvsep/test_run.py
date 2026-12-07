@@ -66,7 +66,9 @@ def test_a_build_sends_waits_for_and_saves_an_mvsep_job(tmp_path, models, cache,
         progress_text.LOG_MVSEP_PROCESSING.format(source="Song"),
         progress_text.LOG_MVSEP_PROCESSED.format(source="Song"),
         progress_text.LOG_DOWNLOADING.format(source="Song", output="Vocals", number=1, count=2),
+        *(progress_text.LOG_DOWNLOAD_PROGRESS.format(source="Song", output="Vocals", percent=p) for p in (25, 50, 75)),
         progress_text.LOG_DOWNLOADING.format(source="Song", output="Other", number=2, count=2),
+        *(progress_text.LOG_DOWNLOAD_PROGRESS.format(source="Song", output="Other", percent=p) for p in (25, 50, 75)),
         progress_text.LOG_DOWNLOADED.format(source="Song", stems="Vocals, Other"),
     ]
     found = [next(i for i, text in enumerate(logged) if text.startswith(phase)) for phase in phases]

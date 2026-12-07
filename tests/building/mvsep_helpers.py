@@ -103,16 +103,19 @@ class FakeMvsep:
         files.append({"url": f"https://mvsep.com/results/{job}.mid", "download": "audio_notes.mid"})
         return mvsep.Status(mvsep.DONE, files=files)
 
-    def download(self, url, path, cancelled=None) -> None:
+    def download(self, url, path, cancelled=None, progress=None) -> None:
         job, key = url.rsplit("/", 1)[1].removesuffix(".wav").split("_")
         details = self.jobs[job]
         with self.lock:
             self.downloading += 1
             self.max_downloading = max(self.max_downloading, self.downloading)
         try:
-            time.sleep(self.download_time)
-            if cancelled and cancelled():
-                raise audio.Cancelled
+            for part in range(4):
+                if cancelled and cancelled():
+                    raise audio.Cancelled
+                time.sleep(self.download_time / 4)
+                if progress:
+                    progress(part + 1, 4)
             soundfile.write(path, details["data"] * self.stems[key], details["rate"], subtype=self.subtype)
         finally:
             with self.lock:

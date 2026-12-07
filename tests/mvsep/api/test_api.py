@@ -192,8 +192,10 @@ def test_output_keys_come_from_file_names():
 def test_download(fake, tmp_path):
     fake.routes["/file.wav"] = [(503, b""), (200, b"x" * 2_500_000)]
     path = tmp_path / "out.wav"
-    mvsep.download(fake.url("/file.wav"), str(path))
+    progress = []
+    mvsep.download(fake.url("/file.wav"), str(path), progress=lambda done, total: progress.append((done, total)))
     assert path.read_bytes() == b"x" * 2_500_000
+    assert progress[-1] == (2_500_000, 2_500_000) and progress == sorted(progress)
     fake.routes["/gone.wav"] = [(404, b"")]
     with pytest.raises(web.ServiceError):
         mvsep.download(fake.url("/gone.wav"), str(path))

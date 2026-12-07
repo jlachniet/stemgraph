@@ -102,6 +102,7 @@ LOG_QUEUED = "{source} is number {position} in MVSEP's queue."
 LOG_MVSEP_PROCESSING = "MVSEP is processing {source}…"
 LOG_MVSEP_PROCESSED = "MVSEP processed {source}."
 LOG_DOWNLOADING = "Downloading output {number} of {count} for {source} ({output})…"
+LOG_DOWNLOAD_PROGRESS = "Downloaded {percent}% of {source} ({output})…"
 LOG_DOWNLOADED = "Downloaded MVSEP's result for {source}: {stems}."
 LOG_MORE_OUTPUTS = ("MVSEP also returned outputs of {source} that its node didn't list: {stems}. The node gets them "
                     "once the build ends.")

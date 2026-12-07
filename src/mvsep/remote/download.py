@@ -8,7 +8,7 @@ import soundfile
 
 from dsp.audio import Cancelled
 from mvsep.api import models, mvsep
-from mvsep.remote.jobs import INFO, WARNING, BuildFailure, Job, build_error, gigabytes
+from mvsep.remote.jobs import INFO, WARNING, BuildFailure, Job, build_error, gigabytes, quarters
 from mvsep.store.records import OUTPUT_KEY, Result, now
 from mvsep.store.stems import NotAudio
 from strings import progress_text
@@ -44,7 +44,8 @@ class Downloads:
                 self.log(INFO, progress_text.LOG_DOWNLOADING.format(source=job.source, output=label, number=number,
                                                               count=len(wanted)))
                 path = os.path.join(folder, f"{key}.wav")
-                self.client.download(str(file.get("url") or ""), path, self.cancelled)
+                self.client.download(str(file.get("url") or ""), path, self.cancelled,
+                                     self._download_progress(job, label))
                 outputs[key] = label
                 self._check_format(job, path, outputs[key])
             result = Result(job.key, job.model, job.model_name, dict(job.options), job.hash, now(), outputs)
@@ -68,6 +69,10 @@ class Downloads:
         job.phase = ""
         job.done.set()
         self._keep_within_limit()
+
+    def _download_progress(self, job: Job, label: str):
+        return quarters(lambda percent: self.log(INFO, progress_text.LOG_DOWNLOAD_PROGRESS.format(
+            source=job.source, output=label, percent=percent)))
 
     def _check_format(self, job: Job, path: str, label: str) -> None:
         try:

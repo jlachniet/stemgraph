@@ -189,8 +189,10 @@ def output_key(file: dict) -> str | None:
     return stem.rsplit("_", 1)[-1] or None
 
 
-def download(url: str, path: str, cancelled: Callable[[], bool] | None = None) -> None:
-    """Download a result file to `path`. Retries passing problems, starting over each time."""
+def download(url: str, path: str, cancelled: Callable[[], bool] | None = None,
+             progress: Callable[[int, int], None] | None = None) -> None:
+    """Download a result file to `path`. Retries passing problems, starting over each time. `progress(received,
+    total)` follows it, in bytes, if MVSEP gives its size."""
     if not web.trusted(url):
         raise web.ServiceError(mvsep_text.MVSEP_UNREACHABLE)
 
@@ -207,6 +209,8 @@ def download(url: str, path: str, cancelled: Callable[[], bool] | None = None) -
                         raise Cancelled
                     file.write(chunk)
                     done += len(chunk)
+                    if progress and total:
+                        progress(done, total)
                 if total and done != total:
                     raise web.NetworkError(mvsep_text.MVSEP_UNREACHABLE)
         except urllib.error.HTTPError as error:

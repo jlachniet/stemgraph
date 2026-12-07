@@ -2,6 +2,7 @@
 
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from dsp.audio import Cancelled
@@ -59,6 +60,19 @@ def build_error(job: Job, error: Exception) -> Exception:
     if isinstance(error, OSError):
         return BuildFailure(progress_text.MVSEP_FAILED.format(source=job.source, reason=error.strerror or error))
     return BuildFailure(progress_text.MVSEP_FAILED.format(source=job.source, reason=error))
+
+
+def quarters(log: Callable[[int], None]) -> Callable[[int, int], None]:
+    """A `progress(done, total)` callback that calls `log(percent)` with 25, 50 or 75 as each is reached, at most once
+    each. Not with 100: what finishes logs that itself."""
+    logged = [0]
+
+    def progress(done: int, total: int) -> None:
+        quarter = 4 * done // total if total else 0
+        if logged[0] < quarter < 4:
+            logged[0] = quarter
+            log(25 * quarter)
+    return progress
 
 
 def gigabytes(size: int) -> str:
