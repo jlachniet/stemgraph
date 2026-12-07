@@ -2,9 +2,16 @@
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QStyle, QStyleOptionGraphicsItem
+from PySide6.QtWidgets import (
+    QApplication,
+    QGraphicsEllipseItem,
+    QGraphicsItem,
+    QGraphicsPathItem,
+    QStyle,
+    QStyleOptionGraphicsItem,
+)
 
 from document.graph import GRID
 from document.node import Connection
@@ -65,6 +72,7 @@ class PortItem(QGraphicsEllipseItem):
         # While dragging from this port: a dashed wire from each port being connected (several when dragging
         # picked ports, or the output of one of several selected nodes) to the mouse.
         self._drag_wires: list[tuple[PortItem, QGraphicsPathItem]] = []
+        self._pressed_at = QPoint()  # where the mouse was pressed on the port, in screen pixels
 
     def place(self) -> None:
         """Put the port in its row, below the node's shown fields: an input's index, an output's row (see
@@ -133,6 +141,7 @@ class PortItem(QGraphicsEllipseItem):
             # Ctrl+click toggles a pick and Shift+click adds one, as for nodes, rather than dragging a wire.
             self.setSelected(bool(modifiers & Qt.ShiftModifier) or not self.isSelected())
             return
+        self._pressed_at = event.screenPos()
         ports = self.scene().dragged_ports(self)
         for port in ports:
             wire = QGraphicsPathItem()
@@ -157,6 +166,12 @@ class PortItem(QGraphicsEllipseItem):
             scene.removeItem(wire)
         self._drag_wires = []
         scene.show_targets([])
+        if (event.screenPos() - self._pressed_at).manhattanLength() < QApplication.startDragDistance():
+            # A click, not a drag: pick just this port, as a click on a node selects just the node.
+            if self.flags() & QGraphicsItem.ItemIsSelectable:
+                scene.clearSelection()
+                self.setSelected(True)
+            return
         for item in scene.items(event.scenePos()):
             if isinstance(item, PortItem):
                 if len(ports) == 1:

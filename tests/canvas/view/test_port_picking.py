@@ -34,6 +34,34 @@ def test_ctrl_click_toggles_an_output_port_and_shift_click_adds_one(view):
     assert not item.isSelected() and graph.state() == before
 
 
+def test_a_click_picks_just_that_output_port(view):
+    graph, scene, item, mix = show_align(view)
+    before = graph.state()
+    mix.setSelected(True)
+    click(view, item.outputs[0].scenePos())
+    assert picked(scene) == [0] and not mix.isSelected()
+    click(view, item.outputs[1].scenePos(), Qt.ControlModifier)
+    assert picked(scene) == [0, 1]
+    click(view, item.outputs[2].scenePos())
+    assert picked(scene) == [2]
+    assert graph.state() == before and not scene.can_undo()
+
+
+def test_a_click_on_a_port_that_cant_be_picked_changes_nothing(view):
+    _, scene, item, mix = show_align(view)
+    item.outputs[0].setSelected(True)
+    click(view, item.outputs[-1].scenePos())  # beside the empty input
+    click(view, mix.inputs[0].scenePos())
+    assert picked(scene) == [0]
+
+
+def test_dragging_an_output_port_still_wires_it(view):
+    graph, scene, item, mix = show_align(view)
+    drag(view, item.outputs[1].scenePos(), mix.inputs[0].scenePos())
+    assert [(c.src_output, c.dst_input) for c in graph.sources(mix.node.id)] == [(1, 0)]
+    assert not picked(scene)
+
+
 def test_the_empty_inputs_output_port_cant_be_picked(view):
     _, scene, item, _ = show_align(view)
     click(view, item.outputs[-1].scenePos(), Qt.ControlModifier)
