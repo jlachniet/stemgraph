@@ -66,8 +66,11 @@ class SceneMenus:
         return menu
 
     def add_map_menus(self, menu: QMenu, sources: list[tuple[int, int]], at: QPointF | None = None) -> None:
-        """Add the Map Each To and Map All To submenus to `menu`, mapping `sources` (see map_to), at `at` if
-        given."""
+        """Add the Map Each Output To and Map All Outputs To submenus to `menu`, mapping `sources` (see map_to), at
+        `at` if given. For one source (or none) there's nothing to choose between, so just Map Output To."""
+        if len(sources) <= 1:
+            menu.addMenu(self._map_menu(menu, canvas_text.MENU_MAP_OUTPUT_TO, sources, at, all_in_one=False))
+            return
         menu.addMenu(self._map_menu(menu, canvas_text.MENU_MAP_EACH_TO, sources, at, all_in_one=False))
         menu.addMenu(self._map_menu(menu, canvas_text.MENU_MAP_ALL_TO, sources, at, all_in_one=True))
 

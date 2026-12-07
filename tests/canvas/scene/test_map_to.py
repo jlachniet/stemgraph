@@ -102,10 +102,20 @@ def test_nothing_to_map_leaves_the_graph_alone(view):
     show(view, graph, out)
     scene = view.scene()
     menu = scene.selection_menu()
-    for submenu in (menu.actions()[0].menu(), menu.actions()[1].menu()):
-        assert not any(a.isEnabled() for a in submenu.actions() if not a.isSeparator())
+    assert menu.actions()[0].text() == canvas_text.MENU_MAP_OUTPUT_TO and menu.actions()[1].isSeparator()
+    assert not any(a.isEnabled() for a in menu.actions()[0].menu().actions() if not a.isSeparator())
     scene.map_to("mix")
     assert not scene.can_undo()
+
+
+def test_one_output_gets_a_single_map_output_to_menu(view):
+    graph = Graph()
+    gain = graph.add_node("gain", 0, 0)
+    show(view, graph, gain)
+    menu = view.scene().selection_menu()
+    assert menu.actions()[0].text() == canvas_text.MENU_MAP_OUTPUT_TO and menu.actions()[1].isSeparator()
+    menu_action(menu, canvas_text.MENU_MAP_OUTPUT_TO, NODE_TYPES["mix"].title).trigger()
+    assert list(fed_by(graph, "mix").values()) == [[(gain.id, 0, 0)]]
 
 
 def test_mapping_all_to_one_node_wires_them_to_its_growing_inputs_in_order(view):
@@ -158,7 +168,7 @@ def test_picked_ports_are_mapped_instead_of_their_nodes_outputs(view):
 
 
 def test_map_menus_offer_types_with_inputs_and_for_all_in_one_those_whose_inputs_grow(view):
-    graph, align = aligned_stems(1)
+    graph, align = aligned_stems(2)
     show(view, graph, align)
     menu = view.scene().selection_menu()
     each, all_in_one = menu.actions()[0].menu(), menu.actions()[1].menu()
