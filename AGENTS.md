@@ -40,6 +40,13 @@ stemgraph only has to read data written by a published release. Commits between 
 
 This holds even when compatibility code seems kind, or when you know of local files in an older format. If supporting old data looks truly necessary, ask first.
 
+## User-facing text
+
+Text the user sees (labels, tooltips, messages, log lines, installer text) should be written or reviewed by a human
+when possible. When you add or change such text, keep it short and plain, and point it out in your reply so the user
+can review the wording, or ask them for it. This is a guideline, not a hard rule, and it doesn't apply to trivial
+text such as "OK", "Cancel", a format name or a number with its unit.
+
 ## Credits
 
 When adding a dependency, asset, algorithm or anything else that needs crediting, add it to the third-party credits in the About window (`THIRD_PARTY_SOFTWARE` or `THIRD_PARTY_PAPERS` in [app_text.py](src/strings/app_text.py), which also says how to format and order them, with its links in [about.py](src/ui/panels/about.py)).
