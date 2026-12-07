@@ -138,9 +138,10 @@ def test_mapping_to_other_types_makes_one_node_each_fed_through_their_main_input
     scene.map_to("gain")
     scene.clearSelection()
     scene.node_items[align.id].setSelected(True)
-    scene.map_to("match")
+    scene.map_to("level_match")
     assert sorted(fed_by(graph, "gain").values()) == [[(align.id, 0, 0)], [(align.id, 1, 0)]]
-    assert sorted(fed_by(graph, "match").values()) == [[(align.id, 0, 1)], [(align.id, 1, 1)]]  # Audio, not Reference
+    # Into the Audio input, not the Reference
+    assert sorted(fed_by(graph, "level_match").values()) == [[(align.id, 0, 1)], [(align.id, 1, 1)]]
     scene.clearSelection()
     scene.node_items[align.id].setSelected(True)
     scene.map_to("mix")

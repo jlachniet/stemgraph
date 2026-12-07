@@ -1,7 +1,7 @@
 """For StepPlanner: the steps of Align, Match Level, Match EQ, Match Dynamics, Match Mastering and Subtract nodes,
 which line audio up with a reference or match it to one."""
 
-from building.actions import align, dynamics_match, eq_match, processing
+from building.actions import align, dynamics_match, eq_match, level_match, processing
 from building.names import joined_names
 from building.plan import WARNING, Step
 from building.recipes import alignment_key
@@ -31,13 +31,16 @@ class AlignSteps:
                 self._add_match(aligned, reference, key, node, index)
         return key
 
-    def _require_match(self, node: Node, output: int) -> tuple:
+    def _require_level_match(self, node: Node, output: int) -> tuple:
         key = ("node", node.id, 0)
         if key not in self.done:
             reference = self._source(node, 0)
             source = self._source(node, 1)
             self.done.add(key)
-            self._add_match(source, reference, key, node, 1)
+            name, reference_name = self._name(node, 1), self._name(node, 0)
+            self.steps.append(Step(progress_text.STEP_MATCH.format(source=name, reference=reference_name),
+                                   level_match.match_loudness(source, reference, key, name, reference_name),
+                                   uses=(source, reference), makes=(key,)))
         return key
 
     def _require_eq_match(self, node: Node, output: int) -> tuple:
@@ -150,7 +153,8 @@ class AlignSteps:
 
     def _add_match(self, source: tuple, reference: tuple, key: tuple, node: Node, index: int) -> None:
         """Match the level of the audio on the node's input `index` (store key `source`) to that on its first
-        (`reference`)."""
+        (`reference`), by the gain that leaves the least of it when subtracted: for an Align's or Subtract's Match
+        level, whose audio is lined up with its reference."""
         name, reference_name = self._name(node, index), self._name(node, 0)
         self.steps.append(Step(progress_text.STEP_MATCH.format(source=name, reference=reference_name),
                                align.match(source, reference, key, name, reference_name),

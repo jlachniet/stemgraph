@@ -189,3 +189,24 @@ def test_projects_saved_by_0_1_0_still_load():
     graph, _ = loads(project_text(version=1, nodes=nodes), "p.sgp")
     assert graph.nodes[1].values == {"match": "off", "alignment": "correlation"}
     assert graph.nodes[2].is_on("match_level") and VERSION == 2
+
+
+def old_match_level_text(ends) -> str:
+    """A 0.1.0 project with a Match Level (3) and what may feed it (1 and 2) and take from it (4)."""
+    types = {1: "input", 2: "input", 3: "match", 4: "output"}
+    return project_text(
+        version=1, nodes=[{"id": i, "type": key, "x": 0, "y": 0} for i, key in types.items()],
+        connections=[dict(zip(("src", "src_output", "dst", "dst_input"), e, strict=True)) for e in ends],
+    )
+
+
+def test_0_1_0_match_levels_become_subtracts_that_match_without_aligning():
+    graph, _ = loads(old_match_level_text([(1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)]), "p.sgp")
+    subtract = graph.nodes[3]
+    assert subtract.type_key == "subtract" and subtract.values == {"align": "off"} and subtract.is_on("match")
+    assert graph.connections == {Connection(1, 0, 3, 0), Connection(2, 0, 3, 1), Connection(3, 1, 4, 0)}
+
+
+def test_0_1_0_match_levels_without_audio_lose_their_output_wires():
+    graph, _ = loads(old_match_level_text([(1, 0, 3, 0), (3, 0, 4, 0)]), "p.sgp")
+    assert graph.nodes[3].type_key == "subtract" and graph.connections == {Connection(1, 0, 3, 0)}

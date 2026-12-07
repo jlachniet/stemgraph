@@ -180,7 +180,7 @@ def test_align_matches_the_level_only_if_checked_which_hides_nothing():
 
 
 def test_match_level_has_reference_and_audio_inputs_and_no_fields():
-    match = Graph().add_node("match", 0, 0)
+    match = Graph().add_node("level_match", 0, 0)
     assert match.type.title == "Match Level" and match.type.fields == ()
     assert match.type.inputs == ("reference", "audio") and match.type.outputs == ("audio",)
 

@@ -97,6 +97,8 @@ LOG_ALIGN_INVERTED = "Inverted {source} to match the polarity of {reference}."
 LOG_ALIGN_OPPOSITE = "{source} has the opposite polarity to {reference}; left as it is."
 LOG_ALIGN_NOTHING_IN_COMMON = "{source} has nothing in common with {reference}, so it was left as it is."
 LOG_MATCH = "Changed the level of {source} by {gain} dB to match {reference}."  # {gain}: "+0.42", "−1.30"
+LOG_LOUDNESS_MATCH = ("Changed the level of {source} by {gain} dB to match the loudness of {reference} ({loudness} "
+                      "LUFS).")  # {gain} as LOG_MATCH's, {loudness} "−14.2"
 LOG_MATCH_OPPOSITE = "{source} has the opposite polarity to {reference}; left as it is."
 LOG_MATCH_NOTHING_IN_COMMON = ("{source} is silent or has nothing in common with {reference}, so its level was left as "
                                "it is.")
@@ -109,7 +111,7 @@ FREQUENCY_KHZ = "{khz} kHz"  # "9.2 kHz"
 LOG_EQ_LIMITED = "Limited some boosts to {limit} dB, where {source} is much quieter than {reference}."
 LOG_EQ_UNALIGNED = ("{source} and {reference} have little in common, so the phase may not match well. Are they "
                     "aligned?")
-LOG_EITHER_SILENT = "{source} or {reference} is silent, so {source} was left as it is."  # a Match EQ's or Dynamics'
+LOG_EITHER_SILENT = "{source} or {reference} is silent, so {source} was left as it is."  # a Match node's
 # A Match Dynamics': {drive}, {ceiling}, {loudness} and {gain} are signed dB ("+6.2", "−0.3"), {limit} and {clip} dB
 LOG_DYNAMICS_MATCH = ("Matched the dynamics of {source} to {reference}: {drive} dB of drive, peaks at {ceiling} dB, "
                       "up to {limit} dB of limiting and {clip} dB of clipping; its loud parts are {loudness} dB "

@@ -150,3 +150,14 @@ def test_suboptions_are_the_fields_another_shows_or_hides():
     assert suboptions("align") == ["precision", "drift", "whiten", "polarity"]
     assert suboptions("subtract") == ["alignment", "precision", "drift", "whiten"]  # not Match level
     assert suboptions("gain") == []
+
+
+def test_0_1_0_match_levels_paste_as_subtracts_that_match_without_aligning():
+    nodes = [{"id": i, "type": key, "x": 0, "y": 0, "values": {}}
+             for i, key in {1: "input", 2: "input", 3: "match", 4: "output"}.items()]
+    data = {"format": "stemgraph-nodes", "nodes": nodes,
+            "connections": [[1, 0, 3, 0], [2, 0, 3, 1], [3, 0, 4, 0]]}
+    piece = load_fragment(data)
+    assert piece.nodes[3].type_key == "subtract" and piece.nodes[3].values == {"align": "off"}
+    assert piece.connections == {Connection(1, 0, 3, 0), Connection(2, 0, 3, 1), Connection(3, 1, 4, 0)}
+    assert data["nodes"][2]["type"] == "match"  # the data itself is left alone

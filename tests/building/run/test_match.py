@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 
@@ -6,10 +8,12 @@ from building import names
 from building.build import make_plan
 from building.plan import INFO, WARNING
 from document.graph import Graph
+from dsp import audio
+from dsp.loudness import integrated_loudness
 
 
 def add_match(g: Graph, reference: int | None, source: int | None) -> int:
-    node = g.add_node("match", 250, 0)
+    node = g.add_node("level_match", 250, 0)
     if reference is not None:
         g.connect(reference, 0, node.id, 0)
     if source is not None:
@@ -17,25 +21,34 @@ def add_match(g: Graph, reference: int | None, source: int | None) -> int:
     return node.id
 
 
+def loudness(data: np.ndarray) -> float:
+    return integrated_loudness(data.astype(np.float64), audio.RATE)
+
+
 @pytest.mark.parametrize("sign", [1, -1])
-def test_match_level_scales_the_audio_to_the_reference_keeping_its_polarity(tmp_path, sign):
+def test_match_level_gives_unrelated_audio_the_loudness_of_the_reference(tmp_path, sign):
+    """The reference and the audio needn't be alike, lined up or as long as each other; the audio is only scaled."""
     out = tmp_path / "out"
     out.mkdir()
-    loud = read(tone(tmp_path / "loud.wav")).astype(np.float64)
-    quiet = noise(tmp_path / "quiet.wav", 0, data=loud * 0.5 * sign)
+    song = noise(tmp_path / "song.wav", 1, frames=88200)
+    hum = np.sin(2 * np.pi * 220 * np.arange(30000) / audio.RATE)[:, None] * [0.05, 0.03] * sign
+    quiet = noise(tmp_path / "quiet.wav", 0, data=hum)
     g = Graph()
-    add_output(g, "Out", add_match(g, add_input(g, "Loud", str(tmp_path / "loud.wav")), add_input(g, "Quiet", quiet)))
+    add_output(g, "Out", add_match(g, add_input(g, "Song", song), add_input(g, "Quiet", quiet)))
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
-        "Loading loud.wav", "Loading quiet.wav", "Matching the level of Quiet to Loud", "Preparing Out.wav",
+        "Loading song.wav", "Loading quiet.wav", "Matching the level of Quiet to Song", "Preparing Out.wav",
         *finish("Out.wav")]
     ok, _, lines = run(plan, out)
-    assert ok and (INFO, "Changed the level of Quiet by +6.02 dB to match Loud.") in lines
-    assert ((INFO, "Quiet has the opposite polarity to Loud; left as it is.") in lines) == (sign < 0)
-    assert np.allclose(read(out / "Out.wav"), loud * sign, atol=1e-6)
+    result, original = read(out / "Out.wav"), read(quiet)
+    assert ok and loudness(result) == pytest.approx(loudness(read(song)), abs=0.05)
+    gain = np.vdot(original, result) / np.vdot(original, original)
+    assert gain > 1 and np.allclose(result, original * gain, atol=1e-5)
+    pattern = r"Changed the level of Quiet by \+\d+\.\d\d dB to match the loudness of Song \(−\d+\.\d LUFS\)\."
+    assert ok and any(kind == INFO and re.fullmatch(pattern, text) for kind, text in lines)
 
 
-def test_match_level_leaves_audio_with_nothing_in_common_alone(tmp_path):
+def test_match_level_leaves_audio_alone_if_either_is_silent(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     song = tone(tmp_path / "song.wav")
@@ -43,8 +56,7 @@ def test_match_level_leaves_audio_with_nothing_in_common_alone(tmp_path):
     g = Graph()
     add_output(g, "Out", add_match(g, add_input(g, "Silence", silence), add_input(g, "Song", song)))
     ok, _, lines = run(make_plan(g), out)
-    warning = "Song is silent or has nothing in common with Silence, so its level was left as it is."
-    assert ok and (WARNING, warning) in lines
+    assert ok and (WARNING, "Song or Silence is silent, so Song was left as it is.") in lines
     assert np.array_equal(read(out / "Out.wav"), read(song))
 
 

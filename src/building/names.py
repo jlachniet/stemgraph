@@ -87,7 +87,7 @@ def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> 
                 return progress_text.SOURCE_ALIGNED.format(source=sources[1])
             return progress_text.SOURCE_MATCHED.format(source=sources[1]) if node.is_on("match") else sources[1]
         return _subtract_name(node, sources)
-    if node.type_key == "match":
+    if node.type_key == "level_match":
         return progress_text.SOURCE_MATCHED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "eq_match":
         return progress_text.SOURCE_EQ_MATCHED.format(source=sources[1])

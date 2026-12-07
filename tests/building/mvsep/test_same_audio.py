@@ -15,6 +15,8 @@ from strings import progress_text
 
 # The key 0.1.0 saved the result of test_a_result_key_is_worked_out_as_by_the_released_version's graph under
 PINNED = "ad5059a203281a58e9c4ac6a95c2cf3bb30f145e7682583e57488bc36607af7c"
+# The key 0.1.0 saved the result of test_an_old_match_levels_result_key_is_kept's graph under, made by a Match Level
+PINNED_MATCH_LEVEL = "bdbcf5d35cf1f35b9e3feb73bd416a7a6bcd2ecf440db88f6edcbbab3cb9c4e3"
 SAME = (INFO, progress_text.LOG_MVSEP_SAME_AUDIO.format(source="Song 0 dB"))  # as the log names a Gain's audio
 
 
@@ -136,3 +138,24 @@ def test_a_result_key_is_worked_out_as_by_the_released_version(tmp_path, models)
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in g.connections}
     file_info = {recipes.file_key(path): (path, 44100, 2, 1000)}
     assert recipes.Recipes(g, feeds, file_info).key(mvsep_node) == PINNED
+
+
+def test_an_old_match_levels_result_key_is_kept(tmp_path, models):
+    """0.1.0's Match Levels load as Subtracts that don't align (see saved_graph.replace_old_match_levels): what
+    they send keeps the key 0.1.0 saved its result under."""
+    paths = []
+    for name, scale in (("song", 0.5), ("stem", 0.25)):
+        path = str(tmp_path / f"{name}.wav")
+        audio.write_wav(path, np.linspace(-scale, scale, 2000, dtype=np.float32).reshape(1000, 2), 44100)
+        paths.append(path)
+    g = Graph()
+    song, stem = add_input(g, paths[0], "Song"), add_input(g, paths[1], "Stem")
+    subtract = g.add_node("subtract", 100, 0).id
+    g.set_value(subtract, "align", "off")
+    g.connect(song, 0, subtract, 0)
+    g.connect(stem, 0, subtract, 1)
+    mvsep_node = add_mvsep(g, models, None)
+    g.connect(subtract, 1, mvsep_node, 0)
+    feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in g.connections}
+    file_info = {recipes.file_key(p): (p, 44100, 2, 1000) for p in paths}
+    assert recipes.Recipes(g, feeds, file_info).key(mvsep_node) == PINNED_MATCH_LEVEL

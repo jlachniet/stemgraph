@@ -29,6 +29,9 @@ ABOUT_THIRD_PARTY_HEADING = "Third-party credits"
 #   (three or more authors: "A, B and C"; a journal article: "<journal>, vol. <v>, no. <n>, pp. <pages>,
 #   <month> <year>, doi: <doi>."). Link the title (inside the quotation marks) to the paper's free arXiv page,
 #   https://arxiv.org/abs/<id>, or to https://doi.org/<doi> if it isn't on arXiv.
+# - A standard without a DOI, such as an ITU Recommendation, goes among the papers, ordered by its body's name as
+#   if it were a surname: "<what stemgraph uses> from <body>, "<title>," <its number>, <month> <year>." Link the
+#   title to the standard's page at that body.
 THIRD_PARTY_SOFTWARE = [
     "{keyring}keyring{end}, MIT license, with {jaraco}jaraco.classes, jaraco.context and jaraco.functools{end}, MIT "
     "license, {more_itertools}more-itertools{end}, MIT license, and {pywin32_ctypes}pywin32-ctypes{end}, BSD license",
@@ -59,6 +62,8 @@ THIRD_PARTY_PAPERS = [
     'Random sample consensus from M. A. Fischler and R. C. Bolles, "{fischler_bolles}Random sample consensus: a '
     'paradigm for model fitting with applications to image analysis and automated cartography{end}," '
     "Communications of the ACM, vol. 24, no. 6, pp. 381-395, Jun. 1981, doi: 10.1145/358669.358692.",
+    'Integrated loudness and K-weighting from ITU-R, "{itu_bs1770}Algorithms to measure audio programme loudness and '
+    'true-peak audio level{end}," Recommendation ITU-R BS.1770-5, Nov. 2023.',
     'Estimation of time delay and Doppler stretch from Qu Jin, Kon Max Wong and Zhi-Quan Luo, "{jin_wong_luo}The '
     'estimation of time delay and Doppler stretch of wideband signals{end}," IEEE Transactions on Signal Processing, '
     "vol. 43, no. 4, pp. 904-916, Apr. 1995, doi: 10.1109/78.376843.",

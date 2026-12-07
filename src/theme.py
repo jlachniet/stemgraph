@@ -45,7 +45,7 @@ NODE_CATEGORIES = {
     "input": "input",
     "output": "output",
     "mvsep": "separate", "split_mid_side": "separate", "subtract": "separate",
-    "align": "line_up", "match": "line_up", "eq_match": "line_up", "dynamics_match": "line_up",
+    "align": "line_up", "level_match": "line_up", "eq_match": "line_up", "dynamics_match": "line_up",
     "mastering_match": "line_up",
     "mix": "mix", "gain": "mix", "pan": "mix", "invert": "mix", "map_channels": "mix",
 }

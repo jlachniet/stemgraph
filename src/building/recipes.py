@@ -75,6 +75,10 @@ class Recipes:
         if node.type_key == "mvsep":
             return {"result": self.key(node_id), "output": node.outputs[output][0]}
         sources = [self.recipe(*source) for source in output_feeds(self.graph, node_id, output)]
+        if node.type_key == "subtract" and output >= 1 and not node.is_on("align") and node.is_on("match"):
+            # Made as 0.1.0's Match Level made its output, and what old projects' Match Levels became (see
+            # saved_graph.replace_old_match_levels): its recipe, so that results and alignments saved then are found.
+            return {"type": "match", "output": 0, "values": {}, "sources": sources}
         values = {name: node.choice(name) for name in node.type.fields if name != "name"}
         if self.graph.output_input(node_id, output) is not None:
             # Every per-input output is made alike, wherever it is: give it the index the first one has, so that
@@ -97,17 +101,17 @@ class Recipes:
     def frames(self, node_id: int, output: int) -> tuple[int, bool]:
         """The longest a node's output can be, in frames at the project's rate, and whether that is exactly how
         long it is. An alignment can move audio later, past the end of what it's aligned to, by as much as only
-        running it tells (see _aligned), so what it feeds is counted at the longest it can be. A Match EQ's,
-        Match Dynamics' or Match Mastering's output is as long as its audio, and any other node's as its longest
-        source; a result's stems are taken to be as long as what was sent, which MVSEP doesn't promise (see
-        actions/mvsep_run.submit)."""
+        running it tells (see _aligned), so what it feeds is counted at the longest it can be. A Match Level's,
+        Match EQ's, Match Dynamics' or Match Mastering's output is as long as its audio, and any other node's as
+        its longest source; a result's stems are taken to be as long as what was sent, which MVSEP doesn't promise
+        (see actions/mvsep_run.submit)."""
         node = self.graph.nodes[node_id]
         if node.type_key == "input":
             _, file_rate, _, frames = self._input(node)
             return resampler.resampled_length(frames, file_rate, self.rate), True
         if node.type_key == "align":
             return self._aligned(node, self.graph.output_input(node_id, output))
-        if node.type_key in ("eq_match", "dynamics_match", "mastering_match"):
+        if node.type_key in ("level_match", "eq_match", "dynamics_match", "mastering_match"):
             return self._fed(node_id, 1)
         if node.type_key == "subtract":
             if output >= 1:

@@ -20,7 +20,7 @@ from document.fragments import FRAGMENT_FORMAT, Fragments
 from document.growing_inputs import GrowingInputs
 from document.node import Connection, Node
 from document.node_types import NODE_TYPES
-from document.saved_graph import in_order, parse_outputs
+from document.saved_graph import in_order, parse_outputs, replace_old_match_levels
 
 GRID = 24
 
@@ -208,8 +208,12 @@ def load_fragment(data) -> Graph | None:
     try:
         if data.get("format") != FRAGMENT_FORMAT:
             return None
+        entries = data["connections"]
+        if any(len(entry) != 4 for entry in entries):
+            return None
+        nodes, entries = replace_old_match_levels(data["nodes"], entries)
         piece = Graph()
-        for entry in data["nodes"]:
+        for entry in nodes:
             ints = [entry["id"], entry["x"], entry["y"]]
             if any(isinstance(v, bool) or not isinstance(v, int) for v in ints):
                 return None
@@ -220,9 +224,6 @@ def load_fragment(data) -> Graph | None:
                 piece.set_value(node.id, name, value)
             if node.type.dynamic_outputs:
                 piece.set_outputs(node.id, parse_outputs(entry.get("outputs", [])))
-        entries = data["connections"]
-        if any(len(entry) != 4 for entry in entries):
-            return None
         for entry in in_order(entries):
             if piece.connect(*entry) is None:
                 return None

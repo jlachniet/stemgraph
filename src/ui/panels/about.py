@@ -60,6 +60,7 @@ THIRD_PARTY_URLS = {
     "breiman_cutler": "https://doi.org/10.1007/BF01581266",
     "donohue_hannemann_dietz": "https://doi.org/10.1016/j.sigpro.2007.01.013",
     "fischler_bolles": "https://doi.org/10.1145/358669.358692",
+    "itu_bs1770": "https://www.itu.int/rec/R-REC-BS.1770",
     "jin_wong_luo": "https://doi.org/10.1109/78.376843",
     "knapp_carter": "https://doi.org/10.1109/TASSP.1976.1162830",
     "paulus_torcoli": "https://arxiv.org/abs/2206.02125",

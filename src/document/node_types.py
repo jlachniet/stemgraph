@@ -75,8 +75,10 @@ NODE_TYPES = {
         (node_text.PORT_AUDIO,), fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
         per_input_output=node_text.PORT_SUBTRACTED, width=9,
     ),
-    "match": NodeType(node_text.NODE_MATCH, node_text.NODE_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),
-                      (node_text.PORT_AUDIO,), main_input=1),
+    "level_match": NodeType(
+        node_text.NODE_MATCH, node_text.NODE_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),
+        (node_text.PORT_AUDIO,), main_input=1,
+    ),
     "eq_match": NodeType(
         node_text.NODE_EQ_MATCH, node_text.NODE_EQ_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),
         (node_text.PORT_AUDIO,), fields=("phase", "resolution", "max_boost"), width=9, main_input=1,

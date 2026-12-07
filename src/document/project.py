@@ -28,12 +28,14 @@ from dataclasses import dataclass
 from document.field_values import SETTINGS
 from document.graph import Graph
 from document.node_types import NODE_TYPES
-from document.saved_graph import in_order, parse_outputs
+from document.saved_graph import in_order, parse_outputs, replace_old_match_levels
 from strings import file_text
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
-VERSION = 2  # 2: Match EQ, Match Dynamics and Match Mastering nodes, which 0.1.0 (version 1) can't read
+# 2: Match EQ, Match Dynamics and Match Mastering nodes, which 0.1.0 (version 1) can't read, and Match Level nodes
+# that match loudness. Version 1's Match Levels are read as Subtracts (see saved_graph.replace_old_match_levels).
+VERSION = 2
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
 
@@ -169,7 +171,10 @@ def loads(text: str, project_path: str) -> tuple[Graph, ViewState]:
 def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
     project_dir = os.path.dirname(os.path.abspath(project_path))
     graph = Graph()
-    for entry in _list(data.get("nodes", [])):
+    connections = [[_int(_dict(entry).get(key)) for key in ("src", "src_output", "dst", "dst_input")]
+                   for entry in _list(data.get("connections", []))]
+    nodes, connections = replace_old_match_levels(_list(data.get("nodes", [])), connections)
+    for entry in nodes:
         entry = _dict(entry)
         type_key = entry.get("type")
         if type_key not in NODE_TYPES:
@@ -191,10 +196,6 @@ def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
             except ValueError:
                 raise ProjectError(file_text.INVALID_NODE) from None
 
-    connections = []
-    for entry in _list(data.get("connections", [])):
-        entry = _dict(entry)
-        connections.append([_int(entry.get(key)) for key in ("src", "src_output", "dst", "dst_input")])
     # Inputs before outputs, and growing inputs in order: some ports only exist once others are connected.
     try:
         ordered = in_order(connections)
