@@ -116,7 +116,7 @@ class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsIte
                 if name in CHOICES:
                     widget.setCurrentIndex(max(widget.findData(self.node.values.get(name, "")), 0))
                 else:
-                    widget.setChecked(is_checked(name, self.node.values.get(name, "")))
+                    widget.setChecked(is_checked(self.node.values.get(name, "")))
                 widget.blockSignals(False)
 
     def update_layout(self) -> None:
@@ -142,8 +142,6 @@ class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsIte
         self.inputs += [PortItem(self, False, i) for i in range(len(self.inputs), count)]
         for i, port in enumerate(self.inputs):
             port.set_open(self.node.type.growing and i == count - 1)
-        for port, row in zip(self.outputs, self.output_rows, strict=True):
-            port.set_open(self.node.type.empty_input_output and row == count - 1)  # beside the empty input
         rows = max(count, max(self.output_rows, default=-1) + 1)
         rect = QRectF(0, 0, self.width, GRID * (self.first_port_row + rows))
         if rect != self.rect:
@@ -208,14 +206,12 @@ class NodeItem(FieldWidgets, MvsepFields, OutputTips, ShiftSelects, QGraphicsIte
                 painter.setPen(TEXT)
             else:
                 painter.drawText(label, Qt.AlignLeft | Qt.AlignVCenter, name)
-        for port, name, row in zip(self.outputs, self.output_labels, self.output_rows, strict=True):
+        for name, row in zip(self.output_labels, self.output_rows, strict=True):
             # Where no input shares the row, a long output name can take the whole width.
             left = self.width / 2 if row < len(self.inputs) else 10
             label = QRectF(left, GRID * (top + row), self.width - 10 - left, GRID)
             text = metrics.elidedText(name, Qt.ElideRight, int(label.width()))
-            painter.setPen(PLACEHOLDER_TEXT if port.is_open else TEXT)  # greyed out until its input is connected
             painter.drawText(label, Qt.AlignRight | Qt.AlignVCenter, text)
-        painter.setPen(TEXT)
 
     def _paint_outline(self, painter: QPainter, color: QColor) -> None:
         painter.setPen(QPen(color, OUTLINE_WIDTH))

@@ -20,7 +20,8 @@ from document.fragments import FRAGMENT_FORMAT, Fragments
 from document.growing_inputs import GrowingInputs
 from document.node import Connection, Node
 from document.node_types import NODE_TYPES
-from document.saved_graph import in_order, parse_outputs, replace_old_match_levels
+from document.old_nodes import replace_old_nodes
+from document.saved_graph import in_order, parse_outputs
 
 GRID = 24
 
@@ -71,7 +72,7 @@ class Graph(GrowingInputs, Fragments):
             raise ValueError(f"{node.type.title} has no field {name!r}")
         if name in CHOICES and value not in (choice[0] for choice in CHOICES[name]):
             raise ValueError(f"{value!r} is not a choice for {name!r}")
-        checked_or_not = (checkbox_value(name, True), checkbox_value(name, False))
+        checked_or_not = (checkbox_value(True), checkbox_value(False))
         if (name in TOGGLES or name in HIDDEN_FIELDS) and value not in checked_or_not:
             raise ValueError(f"{value!r} is not a checkbox value")
         if name in LEVELS:
@@ -96,7 +97,6 @@ class Graph(GrowingInputs, Fragments):
         if len(set(keys)) != len(keys) or not all(OUTPUT_KEY.fullmatch(key) for key in keys):
             raise ValueError("invalid output keys")
         old_keys = [key for key, _ in node.outputs]
-        empty = self._empty_inputs()
         wires = [c for c in self.connections if c.src == node_id]
         self.connections -= set(wires)
         removed_from = set()
@@ -108,7 +108,7 @@ class Graph(GrowingInputs, Fragments):
                 removed_from.add(c.dst)
         node.outputs = outputs
         for dst in removed_from:
-            self._close_gaps(dst, empty)
+            self._close_gaps(dst)
 
     def remove_node(self, node_id: int) -> None:
         self.remove([node_id], ())
@@ -116,7 +116,6 @@ class Graph(GrowingInputs, Fragments):
     def remove(self, node_ids, connections) -> None:
         """Remove nodes, with their wires, and connections, all at once. One at a time wouldn't do: closing the gaps
         one leaves in a growing node renumbers the wires left, which then no longer match those still to remove."""
-        empty = self._empty_inputs()
         node_ids = set(node_ids) & set(self.nodes)
         connections = set(connections)
         gone = {c for c in self.connections if c in connections or c.src in node_ids or c.dst in node_ids}
@@ -124,7 +123,7 @@ class Graph(GrowingInputs, Fragments):
             del self.nodes[node_id]
         self.connections -= gone
         for dst in {c.dst for c in gone}:
-            self._close_gaps(dst, empty)
+            self._close_gaps(dst)
 
     def can_connect(self, src: int, src_output: int, dst: int, dst_input: int) -> bool:
         """Whether `connect` would allow this connection: both ports exist and it wouldn't make a loop."""
@@ -211,7 +210,7 @@ def load_fragment(data) -> Graph | None:
         entries = data["connections"]
         if any(len(entry) != 4 for entry in entries):
             return None
-        nodes, entries = replace_old_match_levels(data["nodes"], entries)
+        nodes, entries = replace_old_nodes(data["nodes"], entries)
         piece = Graph()
         for entry in nodes:
             ints = [entry["id"], entry["x"], entry["y"]]

@@ -1,4 +1,4 @@
-"""The build steps that line audio up with a reference: Align, and Match Level."""
+"""The build steps that line a stem up with its mix: aligning it, and matching its level."""
 
 import math
 

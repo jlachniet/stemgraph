@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from document.field_values import AUTO, AUTO_CHOICE, AUTO_HIDES
+from document.field_values import ALIGNED, AUTO, AUTO_CHOICE, AUTO_HIDES
 from document.graph import GRID
 from strings import node_text
 from theme import FIELD_BACKGROUND, FIELD_BORDER, FIELD_BORDER_ACTIVE, TEXT, load_icon
@@ -40,6 +40,13 @@ class ChoiceField(QComboBox):
 
     # Qt embeds the opened list in the scene as a child of the field, so ports and other nodes would draw over it.
     # While it's open, lift the field above its node's ports and the node above other nodes.
+    def show_auto_choice(self, text: str) -> None:
+        """Change what Auto is labelled in the opened list (see auto_label), when what it stands for changes."""
+        index = self.findData(AUTO)
+        if index >= 0 and self.itemText(index) != text:
+            self.setItemText(index, text)
+            self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + GRID // 2)
+
     def showPopup(self) -> None:
         self._lift(OPEN_POPUP_Z)
         super().showPopup()
@@ -104,6 +111,14 @@ class ChoiceField(QComboBox):
         painter.end()
 
 
+def auto_label(name: str, labels: dict[str, str], choice: str) -> str:
+    """What Auto is labelled in the opened list of the dropdown `name`, standing for `choice`: "Auto (Paulus–Torcoli)",
+    or for one that hides settings, "Auto (Drift correction, defaults)". `labels` are the choices' labels."""
+    settings = name in AUTO_HIDES and choice != ALIGNED  # (Already aligned uses none of them)
+    text = node_text.AUTO_SETTINGS_LIST_LABEL if settings else node_text.AUTO_LIST_LABEL
+    return text.format(choice=labels[choice])
+
+
 def choice_field(name: str, choices: tuple, value: str, mark_default: bool = False) -> ChoiceField:
     """A dropdown of `choices` ((value, label, tip), as in graph.CHOICES and graph.SETTINGS) for the field or
     setting `name`, showing `value` (the first choice if it isn't one). With `mark_default`, the default (stored as
@@ -113,9 +128,8 @@ def choice_field(name: str, choices: tuple, value: str, mark_default: bool = Fal
     settings = name in AUTO_HIDES  # Auto hides the settings below
     for choice, label, tip in choices:
         if choice == AUTO and name in AUTO_CHOICE:
-            text = node_text.AUTO_SETTINGS_LIST_LABEL if settings else node_text.AUTO_LIST_LABEL
-            field.addItem(text.format(choice=labels[AUTO_CHOICE[name]]), choice)
-            tip = node_text.AUTO_SETTINGS_TIP if settings else tip
+            field.addItem(auto_label(name, labels, AUTO_CHOICE[name]), choice)
+            tip = (tip or node_text.AUTO_SETTINGS_TIP) if settings else tip
         elif choice == "" and mark_default:
             field.addItem(node_text.DEFAULT_LIST_LABEL.format(choice=label), choice)
         else:

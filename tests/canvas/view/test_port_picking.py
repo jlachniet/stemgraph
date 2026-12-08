@@ -7,7 +7,7 @@ from document.project import ViewState
 
 
 def show_align(view: EditorView, stems: int = 3):
-    """An Align of `stems` Inputs, with a Mix to its right, shown around the Align's outputs."""
+    """A Match Stems to Mix node of `stems` Inputs, with a Mix to its right, shown around its outputs."""
     graph, align = aligned_stems(stems)
     mix = graph.add_node("mix", 720, 0)
     view.set_graph(graph, ViewState())
@@ -50,7 +50,7 @@ def test_a_click_picks_just_that_output_port(view):
 def test_a_click_on_a_port_that_cant_be_picked_changes_nothing(view):
     _, scene, item, mix = show_align(view)
     item.outputs[0].setSelected(True)
-    click(view, item.outputs[-1].scenePos())  # beside the empty input
+    click(view, item.inputs[-1].scenePos())  # the empty input
     click(view, mix.inputs[0].scenePos())
     assert picked(scene) == [0]
 
@@ -60,12 +60,6 @@ def test_dragging_an_output_port_still_wires_it(view):
     drag(view, item.outputs[1].scenePos(), mix.inputs[0].scenePos())
     assert [(c.src_output, c.dst_input) for c in graph.sources(mix.node.id)] == [(1, 0)]
     assert not picked(scene)
-
-
-def test_the_empty_inputs_output_port_cant_be_picked(view):
-    _, scene, item, _ = show_align(view)
-    click(view, item.outputs[-1].scenePos(), Qt.ControlModifier)
-    assert item.outputs[-1].is_open and not picked(scene)
 
 
 def test_a_selection_box_around_just_output_ports_picks_them_and_not_their_node(view):

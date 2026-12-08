@@ -86,7 +86,7 @@ def test_the_wheel_cannot_scroll_a_short_list_with_a_separator_past_its_end(view
         container.layout().activate()
     monkeypatch.setattr(QComboBox, "showPopup", show_popup_a_pixel_short)
     graph = Graph()
-    align = graph.add_node("align", 0, 0)
+    align = graph.add_node("match_stems", 0, 0)
     view.set_graph(graph, ViewState())
     field = view.scene().node_items[align.id].fields[0].widget()  # Auto, a separator, then the algorithms
     field.showPopup()
@@ -147,7 +147,7 @@ def test_canvas_menu_keeps_node_types_in_a_submenu_grouped_by_category(view):
     assert nodes.text() == "Add &Node" and add_inputs.text() == "Add &Inputs…"
     assert divider.isSeparator() and paste.text() == "&Paste"
     entries = [None if a.isSeparator() else a.data() for a in nodes.menu().actions()]
-    assert entries == ["input", "output", None, "mvsep", "split_mid_side", "subtract", None, "align", "dynamics_match",
+    assert entries == ["input", "output", None, "mvsep", "match_stems", "split_mid_side", None, "dynamics_match",
                        "eq_match", "level_match", "mastering_match", None, "gain", "invert", "map_channels", "mix",
                        "pan"]
 

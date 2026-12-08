@@ -28,13 +28,15 @@ from dataclasses import dataclass
 from document.field_values import SETTINGS
 from document.graph import Graph
 from document.node_types import NODE_TYPES
-from document.saved_graph import in_order, parse_outputs, replace_old_match_levels
+from document.old_nodes import replace_old_nodes
+from document.saved_graph import in_order, parse_outputs
 from strings import file_text
 
 EXTENSION = ".sgp"
 FORMAT = "stemgraph-project"
-# 2: Match EQ, Match Dynamics and Match Mastering nodes, which 0.1.0 (version 1) can't read, and Match Level nodes
-# that match loudness. Version 1's Match Levels are read as Subtracts (see saved_graph.replace_old_match_levels).
+# 2: Match EQ, Match Dynamics, Match Mastering and Match Stems to Mix nodes, which 0.1.0 (version 1) can't read, and
+# Match Level nodes that match loudness. Version 1's Aligns, Subtracts and Match Levels are read as Match Stems to
+# Mix nodes (see old_nodes.py).
 VERSION = 2
 PATH_FIELDS = ("file",)  # node fields that hold a file path
 
@@ -173,7 +175,7 @@ def _graph(data: dict, project_path: str) -> tuple[Graph, ViewState]:
     graph = Graph()
     connections = [[_int(_dict(entry).get(key)) for key in ("src", "src_output", "dst", "dst_input")]
                    for entry in _list(data.get("connections", []))]
-    nodes, connections = replace_old_match_levels(_list(data.get("nodes", [])), connections)
+    nodes, connections = replace_old_nodes(_list(data.get("nodes", [])), connections)
     for entry in nodes:
         entry = _dict(entry)
         type_key = entry.get("type")

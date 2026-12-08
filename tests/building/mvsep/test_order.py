@@ -106,7 +106,7 @@ def test_an_mvsep_job_only_a_skipped_output_needs_is_not_planned_or_paid_for(tmp
     assert not any(step.kind for step in plan.steps)
 
 
-def test_an_mvsep_job_feeding_only_an_unused_row_of_an_align_is_not_planned(tmp_path, models, cache):
+def test_an_mvsep_job_feeding_only_an_unused_stem_of_a_match_stems_is_not_planned(tmp_path, models, cache):
     g = Graph()
     song = add_input(g, tone(tmp_path / "song.wav"), "Song")
     stem = add_input(g, tone(tmp_path / "stem.wav", seed=2), "Stem")
@@ -114,14 +114,14 @@ def test_an_mvsep_job_feeding_only_an_unused_row_of_an_align_is_not_planned(tmp_
     unfinished = g.add_node("mvsep", 200, 200).id  # no model: a problem only if it's needed
     g.connect(song, 0, unfinished, 0)
     g.set_outputs(unfinished, [("vocals", "Vocals")])
-    align = g.add_node("align", 300, 0).id
+    align = g.add_node("match_stems", 300, 0).id
     g.connect(song, 0, align, 0)
     g.connect(stem, 0, align, 1)
     g.add_source(mvsep_node, 0, align)
     g.add_source(unfinished, 0, align)
-    add_output(g, "Stem aligned", align, 0)
+    add_output(g, "Stem aligned", align, 1)
     plan = make_plan(g, models, cache, has_key=False)
     assert plan.paid == [] and plan.result_keys == {}
 
-    add_output(g, "Vocals aligned", align, 1, y=100)  # the result's row, but not the unfinished node's
+    add_output(g, "Vocals aligned", align, 2, y=100)  # the result's row, but not the unfinished node's
     assert [job.source for job in make_plan(g, models, cache, has_key=True).paid] == ["Song"]

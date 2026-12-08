@@ -62,11 +62,11 @@ def test_the_alignments_a_build_finds_are_kept_on_this_computer(win, tmp_path, f
     mix, source = (g.add_node("input", 0, y) for y in (0, 100))
     g.set_value(mix.id, "file", str(tmp_path / "mix.wav"))
     g.set_value(source.id, "file", str(tmp_path / "stem.wav"))
-    align = g.add_node("align", 250, 0)
+    align = g.add_node("match_stems", 250, 0)
     g.connect(mix.id, 0, align.id, 0)
     g.connect(source.id, 0, align.id, 1)
     out = g.add_node("output", 500, 0)
-    g.connect(align.id, 0, out.id, 0)
+    g.connect(align.id, 1, out.id, 0)
     win.view.set_graph(g, win.view.view_state())
     folders(str(tmp_path))
 

@@ -98,14 +98,14 @@ def test_options_that_apply_only_to_some_choices(view, models):
 
 
 def test_suboptions_are_indented_one_cell_however_deeply_nested(view):
-    add_node(view, "align")
-    add_node(view, "subtract", 0, 240)
-    align, subtract = view.scene().node_items.values()
-    assert align.suboptions == {"precision", "drift", "whiten", "polarity"}
-    assert subtract.suboptions == {"alignment", "precision", "drift", "whiten"}
-    fields = subtract.field_items
-    assert fields["whiten"].x() == fields["align"].x() + GRID  # nested twice, under Algorithm under Align first
-    assert fields["match"].x() == fields["align"].x()
+    add_node(view, "match_stems")
+    add_node(view, "mastering_match", 0, 240)
+    stems, mastering = view.scene().node_items.values()
+    assert stems.suboptions == {"precision", "drift", "whiten", "polarity"}
+    assert mastering.suboptions == {"phase", "resolution", "max_boost"}
+    assert stems.field_items["whiten"].x() == stems.field_items["match"].x() + GRID
+    assert mastering.field_items["dynamics"].x() == mastering.field_items["eq"].x()
+    assert mastering._indent("resolution") == mastering._indent("phase") == GRID  # nested twice: one cell too
 
 
 def test_every_mvsep_model_option_is_indented_under_model(view, models):

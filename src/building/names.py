@@ -6,6 +6,7 @@ from pathlib import Path
 from document.field_values import LEFT, MONO, RIGHT, level_value
 from document.graph import Graph
 from document.node import Node
+from document.timelines import stem_alignment
 from dsp import formats
 from strings import build_text, node_text, progress_text
 
@@ -42,8 +43,8 @@ def input_name(node: Node) -> str:
 
 
 def _output_inputs(graph: Graph, node_id: int, output: int) -> list[int]:
-    """The inputs a node's output depends on, by index: for a per-input output, the node's first input (an Align's
-    reference, a Subtract's audio) and its own input; otherwise all of them, a growing node's empty one included."""
+    """The inputs a node's output depends on, by index: for a per-input output, the node's first input (a Match
+    Stems to Mix node's mix) and its own input; otherwise all of them, a growing node's empty one included."""
     own = graph.output_input(node_id, output)
     if own is not None:
         return [0, own]
@@ -77,16 +78,12 @@ def _derived_name(graph: Graph, node: Node, output: int, sources: list[str]) -> 
         return progress_text.SOURCE_GAIN.format(source=sources[0], gain=signed_db(node.level("gain")))
     if node.type_key == "pan":
         return progress_text.SOURCE_PAN.format(source=sources[0], pan=pan_words(node.pan("pan")))
-    if node.type_key == "align":
-        return progress_text.SOURCE_ALIGNED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "mix":
         return _mix_name(node, sources)
-    if node.type_key == "subtract":
-        if output >= 1:  # what was subtracted: a minus input, aligned and its level matched unless told not to
-            if node.is_on("align"):
-                return progress_text.SOURCE_ALIGNED.format(source=sources[1])
-            return progress_text.SOURCE_MATCHED.format(source=sources[1]) if node.is_on("match") else sources[1]
-        return _subtract_name(node, sources)
+    if node.type_key == "match_stems":
+        if output >= 1:  # a stem, lined up with the mix (sources[0])
+            return _stem_name(graph, node, graph.output_input(node.id, output), sources[1])
+        return _residual_name(node, sources)
     if node.type_key == "level_match":
         return progress_text.SOURCE_MATCHED.format(source=sources[1])  # (sources[0] is the reference)
     if node.type_key == "eq_match":
@@ -136,9 +133,17 @@ def channels_step_label(routing: tuple[int | None, int | None], source: str) -> 
     return progress_text.STEP_REROUTE.format(source=source)
 
 
-def _subtract_name(node: Node, sources: list[str]) -> str:
-    """A Subtract's result named after its audio and minuses: "Song − Vocals − Drums", or past MIX_NAMED_SOURCES
-    minuses, "Song − Vocals − 3 more". A minus with nothing connected is named "Subtract"."""
+def _stem_name(graph: Graph, node: Node, index: int, source: str) -> str:
+    """A Match Stems to Mix node's stem output, named for what the node does to the stem: "Vocals aligned" if it
+    aligns it, "Vocals matched" if it only matches its level, "Vocals" if neither."""
+    if stem_alignment(graph, node, index) is not None:
+        return progress_text.SOURCE_ALIGNED.format(source=source)
+    return progress_text.SOURCE_MATCHED.format(source=source) if node.is_on("match") else source
+
+
+def _residual_name(node: Node, sources: list[str]) -> str:
+    """A Match Stems to Mix node's residual, named after its mix and stems: "Song − Vocals − Drums", or past
+    MIX_NAMED_SOURCES stems, "Song − Vocals − 3 more". With no stem connected, the stem is named after the node."""
     minuses = sources[1:] or [node.type.title]
     named = minuses if len(minuses) <= MIX_NAMED_SOURCES else minuses[:MIX_NAMED_SOURCES - 1]
     name = sources[0]
@@ -191,7 +196,8 @@ def describe(graph: Graph, node_id: int, output: int) -> str:
 
 def per_input_sources(graph: Graph, node_id: int) -> dict[int, str]:
     """By output, what feeds the input beside each of a node's per-input outputs (see NodeType.per_input_output), as
-    describe names it: "Drums" beside an Align's Drums input. An output whose input isn't connected has none."""
+    describe names it: "Drums" beside a Match Stems to Mix node's Drums input. An output whose input isn't connected
+    has none."""
     feeds = {c.dst_input: (c.src, c.src_output) for c in graph.sources(node_id)}
     found = {}
     for output in range(len(graph.output_labels(node_id))):

@@ -18,6 +18,7 @@ from canvas.wires import WireItem
 from document.field_values import AUTO_HIDES, SHOWN_ON, TOGGLES
 from document.graph import GRID, Graph
 from document.node import Connection, Node
+from document.timelines import all_known_aligned
 from mvsep.api.catalog import catalog
 from theme import BACKGROUND, GRID_LINE
 
@@ -45,16 +46,19 @@ class EditorScene(SceneInputs, SceneMapping, SceneWires, SceneMenus, MvsepEdits,
         for node in graph.nodes.values():
             self._add_item(node)
         self.sync_wires()
-        self.edited.connect(self.update_default_names)
-        self.update_default_names()
+        self.edited.connect(self.update_derived)
+        self.update_derived()
         catalog().changed.connect(self._catalog_changed)
 
-    def update_default_names(self) -> None:
-        """Refresh what blank Name boxes show, and the tips naming what feeds each per-input output. An Input's
-        name depends on its file; an Output's on its wiring, the names upstream, and the other Outputs."""
+    def update_derived(self) -> None:
+        """Refresh what depends on the rest of the graph: what blank Name boxes show, the tips naming what feeds
+        each per-input output, and what Auto alignment stands for. An Input's name depends on its file; an Output's
+        on its wiring, the names upstream, and the other Outputs."""
         for node in self.graph.nodes.values():
             if node.type_key == "input":
                 self.node_items[node.id].show_default_name(names.input_name(node))
+            elif node.type_key == "match_stems":
+                self.node_items[node.id].show_auto_alignment(all_known_aligned(self.graph, node.id))
             self.node_items[node.id].show_output_tips(names.per_input_sources(self.graph, node.id))
         for node_id, name in names.output_names(self.graph).items():
             self.node_items[node_id].show_default_name(name)

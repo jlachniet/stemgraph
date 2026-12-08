@@ -64,7 +64,7 @@ class StepPlanner(MvsepSteps, AlignSteps):
         self.alignments = alignments
         self.steps: list[Step] = []
         self.done: set = set()  # store keys some step already produces
-        self.subtracted: dict[tuple, tuple] = {}  # by (Subtract node id, minus input), the store key of what it takes
+        self.stems: dict[tuple, tuple] = {}  # by (Match Stems to Mix node id, stem input), its lined-up stem's key
         self.sent: set[str] = set()  # result keys some step sends or picks up
         self.collects: dict[int, tuple[Step, list]] = {}  # by MVSEP node id, its Collect step and what it loads
         self.rate = RATES[graph.setting("rate")]
@@ -82,12 +82,11 @@ class StepPlanner(MvsepSteps, AlignSteps):
             "map_channels": self._require_map_channels,
             "gain": self._require_gain,
             "pan": self._require_pan,
-            "align": self._require_align,
             "level_match": self._require_level_match,
             "eq_match": self._require_eq_match,
             "dynamics_match": self._require_dynamics_match,
             "mastering_match": self._require_mastering_match,
-            "subtract": self._require_subtract,
+            "match_stems": self._require_match_stems,
             "mix": self._require_mix,
             "mvsep": self._require_mvsep,
         }

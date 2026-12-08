@@ -67,8 +67,8 @@ def run(plan, folder, cancel_at: int | None = None):
 
 
 def set_alignment(g: Graph, node: int, algorithm: str, mode: str = "") -> None:
-    """Set an Align's or Subtract's alignment: "whole_sample" or "subsample" (Correlation at that Precision),
-    "drift" (Drift correction in Drift mode `mode`), or "" (Auto)."""
+    """Set a Match Stems to Mix node's alignment: "whole_sample" or "subsample" (Correlation at that Precision),
+    "drift" (Drift correction in Drift mode `mode`), "aligned" (Already aligned), or "" (Auto)."""
     if algorithm in ("whole_sample", "subsample"):
         g.set_value(node, "alignment", "correlation")
         g.set_value(node, "precision", "whole_sample" if algorithm == "whole_sample" else "")
@@ -107,25 +107,15 @@ def read(path) -> np.ndarray:
     return data
 
 
-def add_align(g: Graph, source: int | None, reference: int | None, algorithm="subsample", mode="") -> int:
-    """An Align node aligning `source` to `reference` (its second and first inputs, as a Subtract's); it finds a
-    sub-sample lag without correcting clock drift unless asked to, so the lag-only tests stay exact."""
-    node = g.add_node("align", 250, 0)
+def add_match_stems(g: Graph, mix: int | None, stem: int | None, algorithm="subsample", mode="", match="") -> int:
+    """A Match Stems to Mix node lining `stem` up with `mix`, its residual output 0 and the stem's output 1. It finds a
+    sub-sample lag without correcting clock drift unless asked to (see set_alignment), so the lag-only tests stay
+    exact."""
+    node = g.add_node("match_stems", 250, 0)
     set_alignment(g, node.id, algorithm, mode)
-    if reference is not None:
-        g.connect(reference, 0, node.id, 0)
-    if source is not None:
-        g.connect(source, 0, node.id, 1)
-    return node.id
-
-
-def add_subtract(g: Graph, source: int | None, minus: int | None, align="", algorithm="subsample", match="") -> int:
-    node = g.add_node("subtract", 250, 0)
-    set_alignment(g, node.id, algorithm)
-    if source is not None:
-        g.connect(source, 0, node.id, 0)
-    if minus is not None:
-        g.connect(minus, 0, node.id, 1)
-    g.set_value(node.id, "align", align)
     g.set_value(node.id, "match", match)
+    if mix is not None:
+        g.connect(mix, 0, node.id, 0)
+    if stem is not None:
+        g.connect(stem, 0, node.id, 1)
     return node.id

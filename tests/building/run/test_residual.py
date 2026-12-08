@@ -4,8 +4,8 @@ import soundfile
 
 from build_helpers import (
     add_input,
+    add_match_stems,
     add_output,
-    add_subtract,
     drifted_copy,
     finish,
     noise,
@@ -22,7 +22,7 @@ from building.plan import INFO
 from document.graph import Graph
 
 
-def test_subtract_corrects_clock_drift_by_default(tmp_path):
+def test_residual_corrects_clock_drift_by_default(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     # (High resampling leaves out the top of the band, which white noise fills, so this nulls with Exact)
@@ -32,8 +32,8 @@ def test_subtract_corrects_clock_drift_by_default(tmp_path):
     late = drifted_copy(tmp_path / "late.wav", instrumental, 1 - 3e-4, 50.0)
     g = Graph()
     g.set_setting("resampling", "exact")
-    add_output(g, "Vocals", add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
-                                         algorithm=""))
+    node = add_match_stems(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), algorithm="")
+    add_output(g, "Vocals", node)
     ok, _, lines = run(make_plan(g), out)
     assert ok and any(text.startswith("Sped Instrumental up by ") for _, text in lines)
     result = read(out / "Vocals.wav")
@@ -41,7 +41,7 @@ def test_subtract_corrects_clock_drift_by_default(tmp_path):
 
 
 @pytest.mark.parametrize("whiten", ["", "off"])
-def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, whiten):
+def test_residual_aligns_a_stem_and_matches_its_polarity_first(tmp_path, whiten):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -50,7 +50,7 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, whiten):
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late))
+    node = add_match_stems(g, add_input(g, "Master", master), add_input(g, "Instrumental", late))
     g.set_value(node, "whiten", whiten)
     add_output(g, "Vocals", node)
     ok, labels, lines = run(make_plan(g), out)
@@ -68,7 +68,7 @@ def test_subtract_aligns_minus_and_matches_its_polarity_first(tmp_path, whiten):
 
 
 @pytest.mark.parametrize("whiten", ["", "off"])
-def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, whiten):
+def test_whole_sample_alignment_cancels_a_whole_sample_offset_exactly(tmp_path, whiten):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -77,8 +77,8 @@ def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, w
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
-                        algorithm="whole_sample", match="off")
+    node = add_match_stems(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
+                           algorithm="whole_sample", match="off")
     g.set_value(node, "whiten", whiten)
     add_output(g, "Vocals", node)
     ok, _, lines = run(make_plan(g), out)
@@ -87,13 +87,13 @@ def test_whole_sample_subtract_cancels_a_whole_sample_offset_exactly(tmp_path, w
     assert np.allclose(result[:len(vocals)], vocals, atol=1e-6) and not result[len(vocals):].any()
 
 
-def test_subtract_without_aligning_pads_the_shorter_input(tmp_path):
+def test_already_aligned_stems_are_subtracted_as_they_are_padded_to_the_mix(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     song, vocals = tone(tmp_path / "song.wav"), tone(tmp_path / "vocals.wav", frames=2205)
     g = Graph()
-    add_output(g, "Out", add_subtract(g, add_input(g, "Song", song), add_input(g, "Vocals", vocals), align="off",
-                                       match="off"))
+    node = add_match_stems(g, add_input(g, "Song", song), add_input(g, "Vocals", vocals), "aligned", match="off")
+    add_output(g, "Out", node)
     plan = make_plan(g)
     assert [s.label for s in plan.steps] == [
         "Loading song.wav", "Loading vocals.wav", "Subtracting Vocals from Song", "Preparing Out.wav",
@@ -104,27 +104,28 @@ def test_subtract_without_aligning_pads_the_shorter_input(tmp_path):
     assert np.array_equal(read(out / "Out.wav"), expected.astype(np.float32))
 
 
-def test_subtracted_outputs_are_named_like_a_mix(tmp_path):
+def test_residuals_are_named_like_a_mix_of_what_was_taken_away(tmp_path):
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
-    add_output(g, "", add_subtract(g, song, add_input(g, "Instrumental", tone(tmp_path / "inst.wav"))))
+    add_output(g, "", add_match_stems(g, song, add_input(g, "Instrumental", tone(tmp_path / "inst.wav"))))
     assert list(names.output_names(g).values()) == ["Song − Instrumental"]
 
 
-def test_what_a_subtract_took_away_is_named_after_its_minus_input(tmp_path):
+def test_stem_outputs_are_named_after_their_input_and_what_was_done_to_it(tmp_path):
     g = Graph()
     song, inst = add_input(g, "Song", tone(tmp_path / "song.wav")), add_input(g, "Inst", tone(tmp_path / "i.wav"))
-    add_output(g, "", add_subtract(g, song, inst), src_output=1, y=0)
-    add_output(g, "", add_subtract(g, song, inst, align="off"), src_output=1, y=100)
-    add_output(g, "", add_subtract(g, song, inst, align="off", match="off"), src_output=1, y=200)
-    add_output(g, "", add_subtract(g, song, inst, match="off"), src_output=1, y=300)
+    add_output(g, "", add_match_stems(g, song, inst), src_output=1, y=0)
+    add_output(g, "", add_match_stems(g, song, inst, algorithm="aligned"), src_output=1, y=100)
+    add_output(g, "", add_match_stems(g, song, inst, algorithm="aligned", match="off"), src_output=1, y=200)
+    add_output(g, "", add_match_stems(g, song, inst, match="off"), src_output=1, y=300)
     assert list(names.output_names(g).values()) == ["Inst aligned", "Inst level matched", "Inst", "Inst aligned 2"]
 
 
-@pytest.mark.parametrize("align, match", [("", ""), ("off", ""), ("off", "off")])
-def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align, match):
-    """The subtracted output is the minus input as it was subtracted: aligned and its polarity matched first,
-    unless Align first is unchecked, and its level matched, unless Match level is unchecked."""
+@pytest.mark.parametrize("algorithm, match", [("subsample", ""), ("aligned", ""), ("aligned", "off")])
+def test_the_residual_and_the_stem_add_up_to_the_mix(tmp_path, algorithm, match):
+    """The stem output is the stem as it was subtracted: aligned and its polarity matched first, unless it's taken
+    as Already aligned, and its level matched, unless Match level is unchecked."""
+    align = "" if algorithm == "subsample" else "off"
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -133,8 +134,8 @@ def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align, match):
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     late = offset_copy(tmp_path / "late.wav", instrumental, 700, invert=True)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", late), align=align,
-                        match=match)
+    node = add_match_stems(g, add_input(g, "Master", master), add_input(g, "Instrumental", late),
+                           algorithm=algorithm, match=match)
     add_output(g, "Vocals", node, y=0)
     add_output(g, "Taken", node, src_output=1, y=100)
     ok, labels, _ = run(make_plan(g), out)
@@ -155,7 +156,7 @@ def test_a_subtracts_two_outputs_add_up_to_its_audio(tmp_path, align, match):
 
 
 @pytest.mark.parametrize("match", ["", "off"])
-def test_subtract_matches_the_level_of_what_it_takes_away(tmp_path, match):
+def test_residual_matches_the_level_of_what_it_takes_away(tmp_path, match):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
@@ -163,8 +164,8 @@ def test_subtract_matches_the_level_of_what_it_takes_away(tmp_path, match):
     master = noise(tmp_path / "master.wav", 0, data=vocals + inst)
     quiet = noise(tmp_path / "quiet.wav", 3, data=inst * 0.7)
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master), add_input(g, "Instrumental", quiet), align="off",
-                        match=match)
+    node = add_match_stems(g, add_input(g, "Master", master), add_input(g, "Instrumental", quiet),
+                           algorithm="aligned", match=match)
     add_output(g, "Vocals", node)
     ok, _, lines = run(make_plan(g), out)
     assert ok
@@ -179,22 +180,22 @@ def test_subtract_matches_the_level_of_what_it_takes_away(tmp_path, match):
         assert not changed and np.allclose(result, vocals + inst * 0.3, atol=1e-6)
 
 
-def test_unconnected_subtract_inputs_are_named(tmp_path):
+def test_unconnected_match_stems_inputs_are_named(tmp_path):
     g = Graph()
-    add_output(g, "Out", add_subtract(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None))
-    assert problems(g) == ["The minus input of Subtract has nothing connected to it."]
+    add_output(g, "Out", add_match_stems(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None))
+    assert problems(g) == ["The stem input of Match Stems to Mix has nothing connected to it."]
 
 
-def test_subtract_takes_away_every_minus_each_aligned_on_its_own(tmp_path):
+def test_the_residual_takes_away_every_stem_each_aligned_on_its_own(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
     vocals = soundfile.read(noise(tmp_path / "vocals.wav", 1), dtype="float64")[0]
     drums, bass = noise(tmp_path / "drums.wav", 2), noise(tmp_path / "bass.wav", 3)
     master = noise(tmp_path / "master.wav", 0, data=vocals + read(drums) + read(bass))
     g = Graph()
-    node = add_subtract(g, add_input(g, "Master", master),
-                        add_input(g, "Drums", offset_copy(tmp_path / "late_drums.wav", drums, 700, invert=True)),
-                        match="off")
+    node = add_match_stems(g, add_input(g, "Master", master),
+                           add_input(g, "Drums", offset_copy(tmp_path / "late_drums.wav", drums, 700, invert=True)),
+                           match="off")
     g.add_source(add_input(g, "Bass", offset_copy(tmp_path / "late_bass.wav", bass, 300)), 0, node)
     set_alignment(g, node, "whole_sample")
     for output in range(3):
@@ -211,9 +212,9 @@ def test_subtract_takes_away_every_minus_each_aligned_on_its_own(tmp_path):
     assert np.allclose(read(out / "Bass aligned.wav")[:len(vocals)], read(bass), atol=1e-6)
 
 
-def test_a_subtract_of_many_minuses_is_named_after_the_first_two(tmp_path):
+def test_a_residual_of_many_stems_is_named_after_the_first_two(tmp_path):
     g = Graph()
-    node = add_subtract(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None)
+    node = add_match_stems(g, add_input(g, "Song", tone(tmp_path / "song.wav")), None)
     for name in ("A", "B", "C", "D"):
         g.add_source(add_input(g, name, tone(tmp_path / f"{name}.wav")), 0, node)
     add_output(g, "", node)
@@ -225,7 +226,7 @@ def test_subtracting_a_source_from_itself_is_silent(tmp_path):
     out.mkdir()
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
-    add_output(g, "Out", add_subtract(g, song, song, align="off"))
+    add_output(g, "Out", add_match_stems(g, song, song, algorithm="aligned"))
     assert run(make_plan(g), out)[0]
     data = read(out / "Out.wav")
     assert len(data) == 4410 and not data.any()

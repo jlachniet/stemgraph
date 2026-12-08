@@ -22,8 +22,7 @@ class GrowingInputs:
             return tuple(label for _, label in node.outputs)
         if node.type.per_input_output is None:
             return node.type.outputs
-        count = len(self._growing_sources(node_id)) + node.type.empty_input_output
-        return node.type.outputs + (node.type.per_input_output,) * count
+        return node.type.outputs + (node.type.per_input_output,) * len(self._growing_sources(node_id))
 
     def output_input(self, node_id: int, output: int) -> int | None:
         """The input a per-input output comes from, or None for any other output."""
@@ -46,17 +45,10 @@ class GrowingInputs:
         fixed = self.nodes[node_id].type.fixed_inputs
         return [c for c in self.sources(node_id) if c.dst_input >= fixed]
 
-    def _empty_inputs(self) -> dict[int, int]:
-        """The index of each growing node's empty input, for _close_gaps: take it before removing connections."""
-        return {node_id: self.input_count(node_id) - 1 for node_id, node in self.nodes.items() if node.type.growing}
-
-    def _close_gaps(self, node_id: int, empty: dict[int, int]) -> None:
+    def _close_gaps(self, node_id: int) -> None:
         """Renumber a growing node's connections to its growing inputs in order, from the first growing input.
         Wires from per-input outputs move with their inputs; those from an output whose input is gone are removed,
-        closing the gaps that leaves downstream in turn.
-
-        `empty` is what _empty_inputs gave before the connections were removed. It's kept up to date as gaps close,
-        since a node can lose inputs again when gaps close upstream of it."""
+        closing the gaps that leaves downstream in turn."""
         node = self.nodes.get(node_id)
         if node is None or not node.type.growing:
             return
@@ -65,9 +57,6 @@ class GrowingInputs:
         moved = {c.dst_input: fixed + i for i, c in enumerate(sources)}  # old input -> new
         self.connections -= set(sources)
         self.connections |= {Connection(c.src, c.src_output, node_id, moved[c.dst_input]) for c in sources}
-        if node.type.empty_input_output:
-            moved[empty[node_id]] = fixed + len(sources)
-        empty[node_id] = fixed + len(sources)
         if node.type.per_input_output is None:
             return
         first = len(node.type.outputs)  # the first per-input output
@@ -81,4 +70,4 @@ class GrowingInputs:
             else:
                 self.connections.add(Connection(node_id, first + new_input - fixed, c.dst, c.dst_input))
         for dst in cut:
-            self._close_gaps(dst, empty)
+            self._close_gaps(dst)

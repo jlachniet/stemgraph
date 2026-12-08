@@ -15,6 +15,7 @@ BOTH = ""
 LEFT = "left"
 RIGHT = "right"
 MONO = "mono"
+ALIGNED = "aligned"
 CORRELATION = "correlation"
 DRIFT = "drift"
 SUBSAMPLE = ""
@@ -50,8 +51,9 @@ CHOICES = {
         ("", node_text.CHANNELS_RIGHT, node_text.TAKES_RIGHT_TIP),
         (MONO, node_text.CHANNELS_MONO, node_text.TAKES_MONO_TIP),
     ),
-    "alignment": (
-        (AUTO, node_text.ALGORITHM_AUTO, ""),
+    "alignment": (  # a Match Stems to Mix node's: how each stem is lined up with the mix
+        (AUTO, node_text.ALGORITHM_AUTO, node_text.ALIGNMENT_AUTO_TIP),
+        (ALIGNED, node_text.ALIGNMENT_ALIGNED, node_text.ALIGNMENT_ALIGNED_TIP),
         (CORRELATION, node_text.ALIGNMENT_CORRELATION, node_text.ALIGNMENT_CORRELATION_TIP),
         (DRIFT, node_text.ALIGNMENT_DRIFT, node_text.ALIGNMENT_DRIFT_TIP),
     ),
@@ -94,10 +96,11 @@ DEFAULT_NOT_FIRST = {name for name, choices in CHOICES.items() if choices[0][0] 
 # their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
 AUTO_HIDES = {"alignment": ("precision", "drift", "whiten", "polarity"), "phase": ("resolution", "max_boost")}
 
-# Dropdowns that show some fields below them only while on one of their choices: by choice, the fields it shows. A
-# change of speed interpolates every sample, so with drift correction the lag is always found to a fraction of a
-# sample.
-SHOWN_ON = {"alignment": {CORRELATION: ("precision",), DRIFT: ("drift",)}}
+# Dropdowns that show some fields below them only while on certain choices: by choice, the fields it shows; a field
+# listed under any of them is hidden on the others. A change of speed interpolates every sample, so with drift
+# correction the lag is always found to a fraction of a sample. Already aligned searches for nothing, so it neither
+# whitens nor flips the polarity.
+SHOWN_ON = {"alignment": {CORRELATION: ("precision", "whiten", "polarity"), DRIFT: ("drift", "whiten", "polarity")}}
 
 # What a Match EQ's choices stand for: each resolution's smoothing width in octaves (None: none), and each max boost
 # in dB (None: no limit).
@@ -131,30 +134,24 @@ RATES = {"": 44100, "48000": 48000, "88200": 88200, "96000": 96000, "176400": 17
 # soxr's own LQ and QQ are left out: they're no faster than MQ, and less accurate.
 SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 
-# Checkbox fields, each with the fields of its node shown only while it's checked. The default is stored as "", so
-# that a node left on it saves the same as one never touched. It's checked, and unchecked is OFF, unless the field is
-# in UNCHECKED_BY_DEFAULT: then it's unchecked, and checked is ON.
+# Checkbox fields, each with the fields of its node shown only while it's checked. They're checked by default, stored
+# as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
-ON = "on"
 # Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation. "match" is
-# a Subtract's Match level, "match_level" an Align's. "eq" and "dynamics" are a Match Mastering's two parts.
-TOGGLES = {"align": ("alignment", "precision", "drift", "whiten"), "whiten": (), "match": (), "match_level": (),
-           "eq": ("phase", "resolution", "max_boost"), "dynamics": ()}
-UNCHECKED_BY_DEFAULT = {"match_level"}
+# a Match Stems to Mix node's Match level. "eq" and "dynamics" are a Match Mastering's two parts.
+TOGGLES = {"whiten": (), "match": (), "eq": ("phase", "resolution", "max_boost"), "dynamics": ()}
 # Fields kept on a node but never shown in it, each a checkbox value like TOGGLES ("" checked, OFF unchecked). An
 # Output's "build" is whether a build writes it, chosen in the Build dialog.
 HIDDEN_FIELDS = {"build"}
 
 
-def is_checked(name: str, value: str) -> bool:
+def is_checked(value: str) -> bool:
     """Whether a checkbox field (see TOGGLES) holding `value` is checked."""
-    return value == ON if name in UNCHECKED_BY_DEFAULT else value != OFF
+    return value != OFF
 
 
-def checkbox_value(name: str, checked: bool) -> str:
+def checkbox_value(checked: bool) -> str:
     """What a checkbox field (see TOGGLES) holds when checked or not."""
-    if name in UNCHECKED_BY_DEFAULT:
-        return ON if checked else ""
     return "" if checked else OFF
 
 

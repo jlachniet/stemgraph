@@ -91,17 +91,18 @@ def test_the_plan_lists_what_each_mvsep_job_costs_at_most(tmp_path, models, cach
 
 def aligned_graph(tmp_path, models, alignment: str = "", mode: str = "", frames=4410, stem_frames=4410,
                   model_id: str = "40"):
-    """Song and Stem → Align (Stem to Song) → MVSEP → Output."""
+    """Song and Stem → Match Stems to Mix (Stem to Song) → its Stem output → MVSEP → Output."""
     g = Graph()
     song = add_input(g, tone(tmp_path / "song.wav", frames), "Song")
     stem = add_input(g, tone(tmp_path / "stem.wav", stem_frames, seed=2), "Stem")
-    align = g.add_node("align", 300, 0).id
+    align = g.add_node("match_stems", 300, 0).id
     g.set_value(align, "alignment", alignment)
+    g.set_value(align, "match", "off")
     g.set_value(align, "drift", mode)
     g.connect(song, 0, align, 0)
     g.connect(stem, 0, align, 1)
     mvsep_node = add_mvsep(g, models, None, model_id)
-    g.connect(align, 0, mvsep_node, 0)
+    g.connect(align, 1, mvsep_node, 0)
     add_output(g, "Vocals", mvsep_node, 0)
     return g
 
@@ -111,7 +112,7 @@ def aligned_graph(tmp_path, models, alignment: str = "", mode: str = "", frames=
     ("drift", "", fast_drift.longest_aligned),
     ("drift", "exhaustive", geometry.longest_aligned),
 ])
-def test_an_mvsep_job_after_an_align_is_paid_for_at_the_longest_the_alignment_can_make_it(
+def test_an_mvsep_job_on_an_aligned_stem_is_paid_for_at_the_longest_the_alignment_can_make_it(
         tmp_path, models, cache, alignment, mode, longest):
     # Aligned, the stem can start as late as the song's end: longer than either.
     g = aligned_graph(tmp_path, models, alignment, mode, frames=44100 * 50, stem_frames=44100 * 40)
@@ -120,12 +121,11 @@ def test_an_mvsep_job_after_an_align_is_paid_for_at_the_longest_the_alignment_ca
     assert job.credits == 1 and not job.exact
 
 
-def test_an_mvsep_job_after_a_subtract_is_paid_for_at_the_longest_its_aligned_minus_can_make_it(tmp_path, models,
-                                                                                               cache):
+def test_an_mvsep_job_on_a_residual_is_paid_for_at_the_longest_its_aligned_stem_can_make_it(tmp_path, models, cache):
     g = Graph()
     song = add_input(g, tone(tmp_path / "song.wav", 44100 * 50), "Song")
     stem = add_input(g, tone(tmp_path / "stem.wav", 44100 * 40, seed=2), "Stem")
-    subtract = g.add_node("subtract", 300, 0).id
+    subtract = g.add_node("match_stems", 300, 0).id
     g.set_value(subtract, "alignment", "correlation")
     g.connect(song, 0, subtract, 0)
     g.connect(stem, 0, subtract, 1)
@@ -139,7 +139,7 @@ def test_an_mvsep_job_after_a_subtract_is_paid_for_at_the_longest_its_aligned_mi
     assert [(job.seconds, job.exact) for job in make_plan(g, models, cache, has_key=True).paid] == [
         (longest, False), (longest, False)]
 
-    g.set_value(subtract, "align", "off")  # nothing moves: as long as the longer input, exactly
+    g.set_value(subtract, "alignment", "aligned")  # nothing moves: as long as the longer input, exactly
     assert [(job.seconds, job.exact) for job in make_plan(g, models, cache, has_key=True).paid] == [
         (50.0, True), (40.0, True)]
 
@@ -161,7 +161,7 @@ def test_an_mvsep_job_on_audio_aligned_past_the_references_end_costs_what_was_co
     rest = np.random.default_rng(2).uniform(-0.5, 0.5, (44100 * 30, 2)).astype(np.float32)
     soundfile.write(tmp_path / "song.wav", song, 44100, subtype="FLOAT")
     soundfile.write(tmp_path / "stem.wav", np.concatenate((song[-44100 * 3:], rest)), 44100, subtype="FLOAT")
-    align = next(n.id for n in g.nodes.values() if n.type_key == "align")
+    align = next(n.id for n in g.nodes.values() if n.type_key == "match_stems")
     g.set_value(align, "precision", "whole_sample")
     plan = make_plan(g, models, cache, has_key=True)
     assert plan.credits == 2  # 1:06 at most

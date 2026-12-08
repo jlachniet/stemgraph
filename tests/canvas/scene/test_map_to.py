@@ -41,14 +41,14 @@ def menu_action(menu, *path: str):
     return next(a for a in menu.actions() if a.text() == title)
 
 
-def test_maps_each_of_an_aligns_outputs_but_the_empty_one_to_an_output(view):
+def test_maps_each_of_a_nodes_outputs_to_an_output(view):
     graph, align = aligned_stems(3)
     show(view, graph, align)
     scene = view.scene()
     before = graph.state()
     scene.map_to("output")
     wired = wired_outputs(graph)
-    assert sorted(wired.values()) == [(align.id, 0), (align.id, 1), (align.id, 2)]
+    assert sorted(wired.values()) == [(align.id, 0), (align.id, 1), (align.id, 2), (align.id, 3)]
     assert {item.node.id for item in scene.selectedItems()} == set(wired)
     scene.undo()
     assert graph.state() == before
@@ -62,7 +62,7 @@ def test_outputs_go_right_of_the_node_in_port_order_the_first_level_with_its_por
     source = scene.node_items[align.id]
     by_output = {output: scene.node_items[dst] for dst, (_, output) in wired_outputs(graph).items()}
     assert all(item.x() > source.x() + source.width for item in by_output.values())
-    assert [by_output[o].y() for o in range(3)] == sorted(by_output[o].y() for o in range(3))
+    assert [by_output[o].y() for o in range(4)] == sorted(by_output[o].y() for o in range(4))
     assert by_output[0].inputs[0].scenePos().y() == source.outputs[0].scenePos().y()
 
 
@@ -72,8 +72,8 @@ def test_outputs_already_wired_to_an_output_are_skipped(view):
     graph.connect(align.id, 1, existing.id, 0)
     show(view, graph, align)
     scene = view.scene()
-    assert scene.mappable("output", scene.selected_sources()) == [(align.id, 0)]
-    assert scene.mappable("mix", scene.selected_sources()) == [(align.id, 0), (align.id, 1)]
+    assert scene.mappable("output", scene.selected_sources()) == [(align.id, 0), (align.id, 2)]
+    assert scene.mappable("mix", scene.selected_sources()) == [(align.id, 0), (align.id, 1), (align.id, 2)]
     scene.map_to("output")
     scene.node_items[align.id].setSelected(True)
     menu = scene.selection_menu()
@@ -124,7 +124,7 @@ def test_mapping_all_to_one_node_wires_them_to_its_growing_inputs_in_order(view)
     scene = view.scene()
     scene.map_to("mix", all_in_one=True)
     ((mix_id, fed),) = fed_by(graph, "mix").items()
-    assert fed == [(align.id, 0, 0), (align.id, 1, 1), (align.id, 2, 2)]
+    assert fed == [(align.id, 0, 0), (align.id, 1, 1), (align.id, 2, 2), (align.id, 3, 3)]
     mix, source = scene.node_items[mix_id], scene.node_items[align.id]
     assert mix.x() > source.x() + source.width
     assert mix.inputs[0].scenePos().y() == source.outputs[0].scenePos().y()
@@ -139,13 +139,13 @@ def test_mapping_to_other_types_makes_one_node_each_fed_through_their_main_input
     scene.clearSelection()
     scene.node_items[align.id].setSelected(True)
     scene.map_to("level_match")
-    assert sorted(fed_by(graph, "gain").values()) == [[(align.id, 0, 0)], [(align.id, 1, 0)]]
+    assert sorted(fed_by(graph, "gain").values()) == [[(align.id, o, 0)] for o in range(3)]
     # Into the Audio input, not the Reference
-    assert sorted(fed_by(graph, "level_match").values()) == [[(align.id, 0, 1)], [(align.id, 1, 1)]]
+    assert sorted(fed_by(graph, "level_match").values()) == [[(align.id, o, 1)] for o in range(3)]
     scene.clearSelection()
     scene.node_items[align.id].setSelected(True)
     scene.map_to("mix")
-    assert sorted(fed_by(graph, "mix").values()) == [[(align.id, 0, 0)], [(align.id, 1, 0)]]
+    assert sorted(fed_by(graph, "mix").values()) == [[(align.id, o, 0)] for o in range(3)]
 
 
 def test_only_types_whose_inputs_grow_can_take_all_in_one_node(view):
@@ -178,7 +178,7 @@ def test_map_menus_offer_types_with_inputs_and_for_all_in_one_those_whose_inputs
     assert sorted(titles) == sorted(t.title for t in NODE_TYPES.values() if t.map_input is not None)
     assert titles[0] == NODE_TYPES["output"].title
     assert sum(action.isSeparator() for action in each.actions()) == 3  # grouped as in Add Node
-    assert menu_titles(all_in_one) == [NODE_TYPES[key].title for key in ("subtract", "align", "mix")]
+    assert menu_titles(all_in_one) == [NODE_TYPES[key].title for key in ("match_stems", "mix")]
 
 
 def test_a_drop_maps_to_the_chosen_type_at_the_drop_point(view):

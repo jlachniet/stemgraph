@@ -31,10 +31,10 @@ class SceneMapping:
 
     def selected_sources(self) -> list[tuple[int, int]]:
         """What Map to maps, as (node id, output): the picked output ports or, if none, the outputs of the selected
-        nodes, in port_order. The output beside an Align's empty input isn't one, as nothing comes out of it yet."""
+        nodes, in port_order."""
         ports = self.picked_ports() or sorted(
-            (port for item in self.selectedItems() if isinstance(item, NodeItem)
-             for port in item.outputs if not port.is_open), key=port_order)
+            (port for item in self.selectedItems() if isinstance(item, NodeItem) for port in item.outputs),
+            key=port_order)
         return [(port.node_item.node.id, port.index) for port in ports]
 
     def mappable(self, type_key: str, sources: list[tuple[int, int]]) -> list[tuple[int, int]]:

@@ -167,10 +167,10 @@ def test_rejects_invalid_files(text):
 
 
 def test_outputs_made_by_inputs_load_whatever_the_node_ids():
-    """An Align's output only exists once its audio is connected: wires are connected in that order, even when the
-    node fed by it has a lower id. A single-input Align and Subtract keep the ports they always had."""
-    node_types = {1: "output", 2: "output", 3: "input", 4: "input", 5: "align", 6: "subtract"}
-    ends = [(3, 0, 5, 0), (4, 0, 5, 1), (5, 0, 1, 0), (3, 0, 6, 0), (4, 0, 6, 1), (6, 1, 2, 0)]
+    """A Match Stems to Mix node's stem output only exists once its stem is connected: wires are connected in that
+    order, even when the node fed by it has a lower id."""
+    node_types = {1: "output", 2: "output", 3: "input", 4: "input", 5: "match_stems"}
+    ends = [(3, 0, 5, 0), (4, 0, 5, 1), (5, 1, 1, 0), (5, 0, 2, 0)]
     text = project_text(
         nodes=[{"id": i, "type": key, "x": 0, "y": 0} for i, key in node_types.items()],
         connections=[dict(zip(("src", "src_output", "dst", "dst_input"), e, strict=True)) for e in ends],
@@ -181,32 +181,3 @@ def test_outputs_made_by_inputs_load_whatever_the_node_ids():
 
 def test_ignores_unknown_keys():
     loads(project_text(future_feature={"a": 1}), "p.sgp")
-
-
-def test_projects_saved_by_0_1_0_still_load():
-    nodes = [{"id": 1, "type": "subtract", "x": 0, "y": 0, "values": {"match": "off", "alignment": "correlation"}},
-             {"id": 2, "type": "align", "x": 0, "y": 0, "values": {"match_level": "on"}}]
-    graph, _ = loads(project_text(version=1, nodes=nodes), "p.sgp")
-    assert graph.nodes[1].values == {"match": "off", "alignment": "correlation"}
-    assert graph.nodes[2].is_on("match_level") and VERSION == 2
-
-
-def old_match_level_text(ends) -> str:
-    """A 0.1.0 project with a Match Level (3) and what may feed it (1 and 2) and take from it (4)."""
-    types = {1: "input", 2: "input", 3: "match", 4: "output"}
-    return project_text(
-        version=1, nodes=[{"id": i, "type": key, "x": 0, "y": 0} for i, key in types.items()],
-        connections=[dict(zip(("src", "src_output", "dst", "dst_input"), e, strict=True)) for e in ends],
-    )
-
-
-def test_0_1_0_match_levels_become_subtracts_that_match_without_aligning():
-    graph, _ = loads(old_match_level_text([(1, 0, 3, 0), (2, 0, 3, 1), (3, 0, 4, 0)]), "p.sgp")
-    subtract = graph.nodes[3]
-    assert subtract.type_key == "subtract" and subtract.values == {"align": "off"} and subtract.is_on("match")
-    assert graph.connections == {Connection(1, 0, 3, 0), Connection(2, 0, 3, 1), Connection(3, 1, 4, 0)}
-
-
-def test_0_1_0_match_levels_without_audio_lose_their_output_wires():
-    graph, _ = loads(old_match_level_text([(1, 0, 3, 0), (3, 0, 4, 0)]), "p.sgp")
-    assert graph.nodes[3].type_key == "subtract" and graph.connections == {Connection(1, 0, 3, 0)}

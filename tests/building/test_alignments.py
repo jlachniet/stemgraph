@@ -6,10 +6,9 @@ from alignment.drift import drift
 from alignment.fast_drift import fast_drift
 from alignment.lag import search
 from build_helpers import (
-    add_align,
     add_input,
+    add_match_stems,
     add_output,
-    add_subtract,
     drifted_copy,
     noise,
     offset_copy,
@@ -32,10 +31,10 @@ SEARCHES = [(search, "find_offset"), (drift, "align"), (drift, "find_speed_and_o
 def lag_graph(tmp_path, algorithm="subsample", whiten=""):
     stem = tone(tmp_path / "stem.wav", silent_start=500)
     g = Graph()
-    node = add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, 700)),
-                     algorithm)
+    mix = add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, 700))
+    node = add_match_stems(g, mix, add_input(g, "Stem", stem), algorithm, match="off")
     g.set_value(node, "whiten", whiten)
-    add_output(g, "Aligned", node)
+    add_output(g, "Aligned", node, src_output=1)
     return g, node
 
 
@@ -44,8 +43,8 @@ def drift_graph(tmp_path, mode, resampling="exact"):
     g = Graph()
     g.set_setting("resampling", resampling)
     mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0))
-    node = add_align(g, add_input(g, "Stem", stem), mix, "drift", mode)
-    add_output(g, "Aligned", node)
+    node = add_match_stems(g, mix, add_input(g, "Stem", stem), "drift", mode, match="off")
+    add_output(g, "Aligned", node, src_output=1)
     return g, node
 
 
@@ -118,11 +117,11 @@ def test_changing_what_decides_an_alignment_searches_again(tmp_path):
 
 def test_an_alignment_is_shared_by_every_node_that_asks_for_it(tmp_path, monkeypatch):
     g, first = lag_graph(tmp_path)
-    second = g.add_node("align", 250, 200).id
+    second = g.add_node("match_stems", 250, 200).id
     g.set_value(second, "alignment", "correlation")
     for c in list(g.sources(first)):
         g.connect(c.src, c.src_output, second, c.dst_input)
-    add_output(g, "Again", second, y=200)
+    add_output(g, "Again", second, y=200)  # (its residual)
     cache = AlignmentStore()
     out = tmp_path / "out"
     out.mkdir()
@@ -130,11 +129,11 @@ def test_an_alignment_is_shared_by_every_node_that_asks_for_it(tmp_path, monkeyp
     assert ok and cache.count() == 1
 
 
-def test_subtract_saves_each_minus_alignment(tmp_path, monkeypatch):
+def test_a_residual_saves_each_stems_alignment(tmp_path, monkeypatch):
     stem = tone(tmp_path / "stem.wav", silent_start=500)
     g = Graph()
     mix = add_input(g, "Mix", offset_copy(tmp_path / "mix.wav", stem, 700))
-    node = add_subtract(g, mix, add_input(g, "Stem", stem))
+    node = add_match_stems(g, mix, add_input(g, "Stem", stem))
     add_output(g, "Aligned", node)
     cache, [(_, first), (second_lines, second)] = build_twice(tmp_path, g, monkeypatch)
     assert np.array_equal(first, second) and cache.count() == 1

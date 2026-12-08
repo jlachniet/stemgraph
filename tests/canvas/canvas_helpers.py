@@ -45,9 +45,9 @@ def stems_and_mix(view: EditorView, count: int, wired: tuple = ()):
 
 
 def aligned_stems(count: int) -> tuple[Graph, Node]:
-    """An Align of `count` Inputs to a reference Input, all left of it."""
+    """A Match Stems to Mix node of `count` stem Inputs and a mix Input, all left of it."""
     graph = Graph()
-    align = graph.add_node("align", 288, 0)
+    align = graph.add_node("match_stems", 288, 0)
     reference = graph.add_node("input", 0, 0)
     graph.connect(reference.id, 0, align.id, 0)
     for i in range(1, count + 1):

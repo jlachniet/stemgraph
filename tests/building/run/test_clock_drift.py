@@ -3,7 +3,7 @@ import pytest
 import soundfile
 
 from alignment.drift import drift
-from build_helpers import add_align, add_input, add_output, add_split, drifted_copy, noise, read, run, tone
+from build_helpers import add_input, add_match_stems, add_output, add_split, drifted_copy, noise, read, run, tone
 from building.build import make_plan
 from building.plan import INFO, WARNING, Plan, Step
 from building.run import run as run_build
@@ -24,9 +24,9 @@ from strings import progress_text
 def test_slow_alignments_warn_that_they_may_take_minutes_as_the_step_starts(tmp_path, algorithm, mode, whiten, slow):
     g = Graph()
     song = add_input(g, "Song", tone(tmp_path / "song.wav"))
-    node = add_align(g, add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100), song, algorithm, mode)
+    node = add_match_stems(g, song, add_input(g, "Stem", tone(tmp_path / "stem.wav"), y=100), algorithm, mode)
     g.set_value(node, "whiten", whiten)
-    add_output(g, "Out", node)
+    add_output(g, "Out", node, src_output=1)
     notes = [step.notes for step in make_plan(g).steps if step.label.startswith("Aligning")]
     assert notes == [((WARNING, progress_text.LOG_SLOW),) if slow else ()]
 
@@ -40,7 +40,7 @@ def test_a_steps_notes_are_logged_as_it_starts(tmp_path):
 
 
 @pytest.mark.parametrize("algorithm, mode, ppm", [("drift", "exhaustive", 0.01), ("", "", 0.1)])  # ("": Auto, Fast)
-def test_align_corrects_clock_drift_by_default(tmp_path, algorithm, mode, ppm):
+def test_alignment_corrects_clock_drift_by_default(tmp_path, algorithm, mode, ppm):
     """Fast (the default) and Exhaustive find the speed and lag; with Exact resampling either is warped exactly."""
     out = tmp_path / "out"
     out.mkdir()
@@ -48,7 +48,7 @@ def test_align_corrects_clock_drift_by_default(tmp_path, algorithm, mode, ppm):
     g = Graph()
     g.set_setting("resampling", "exact")
     mix = add_input(g, "Mix", drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0))
-    add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), mix, algorithm, mode))
+    add_output(g, "Aligned", add_match_stems(g, mix, add_input(g, "Stem", stem), algorithm, mode), src_output=1)
     ok, _, lines = run(make_plan(g), out)
     assert ok
     # (warp cuts off the sinc tails past the file's end, so the copy isn't exact and the fit lands a hair away)
@@ -76,7 +76,8 @@ def test_clock_drift_is_rendered_by_soxr_unless_resampling_is_exact(tmp_path, mo
         out.mkdir()
         g = Graph()
         g.set_setting("resampling", resampling)
-        add_output(g, "Aligned", add_align(g, add_input(g, "Stem", stem), add_input(g, "Mix", mix), algorithm=""))
+        mix_input = add_input(g, "Mix", mix)
+        add_output(g, "Aligned", add_match_stems(g, mix_input, add_input(g, "Stem", stem), ""), src_output=1)
         ok, _, lines = run(make_plan(g), out)
         assert ok and calls == [used] and any(text.startswith("Sped Stem up by ") for _, text in lines)
 

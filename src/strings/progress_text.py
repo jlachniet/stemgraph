@@ -60,9 +60,9 @@ SOURCE_PAN = "{source} panned {pan}"  # a Pan's output, as a source: "Vocals pan
 PAN_LEFT = "{percent}% left"
 PAN_RIGHT = "{percent}% right"
 PAN_CENTER = "center"
-SOURCE_ALIGNED = "{source} aligned"  # an Align's output, as a source: "Vocals aligned"
-# A Subtract's output, as a source, built up from its minuses: "Song − Vocals − Drums", and past MIX_NAMED_SOURCES of
-# them, "Song − Vocals − 3 more".
+SOURCE_ALIGNED = "{source} aligned"  # a stem a Match Stems to Mix node aligned, as a source: "Vocals aligned"
+# A Match Stems to Mix node's residual, as a source, built up from its stems: "Song − Vocals − Drums", and past
+# MIX_NAMED_SOURCES of them, "Song − Vocals − 3 more".
 SOURCE_SUBTRACTED = "{source} − {minus}"
 SUBTRACT_MORE = "{source} − {count} more"
 SOURCE_MATCHED = "{source} level matched"  # a Match Level's output, as a source: "Vocals level matched"

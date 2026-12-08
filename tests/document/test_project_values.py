@@ -67,57 +67,40 @@ def test_map_channels_round_trip_and_defaults_are_not_saved():
     assert loaded.nodes[channels.id].values == {"left": "mono", "right": "left"}
 
 
-def test_align_choices_round_trip_and_defaults_are_not_saved():
+def test_match_stems_choices_round_trip_and_defaults_are_not_saved():
     graph = Graph()
-    align = graph.add_node("align", 0, 0)
+    node = graph.add_node("match_stems", 0, 0)
     assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
-    graph.set_value(align.id, "alignment", "drift")
-    graph.set_value(align.id, "drift", "exhaustive")
-    graph.set_value(align.id, "whiten", "")  # checked: not saved
-    graph.set_value(align.id, "polarity", "preserve")
+    graph.set_value(node.id, "alignment", "drift")
+    graph.set_value(node.id, "drift", "exhaustive")
+    graph.set_value(node.id, "whiten", "")  # checked: not saved
+    graph.set_value(node.id, "polarity", "preserve")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].values == {"alignment": "drift", "drift": "exhaustive", "polarity": "preserve"}
-    assert loaded.nodes[align.id].choice("drift") == "exhaustive" and loaded.nodes[align.id].is_on("whiten")
-    graph.set_value(align.id, "alignment", "correlation")
-    graph.set_value(align.id, "precision", "whole_sample")
-    graph.set_value(align.id, "whiten", "off")
+    assert loaded.nodes[node.id].values == {"alignment": "drift", "drift": "exhaustive", "polarity": "preserve"}
+    assert loaded.nodes[node.id].choice("drift") == "exhaustive" and loaded.nodes[node.id].is_on("whiten")
+    graph.set_value(node.id, "alignment", "correlation")
+    graph.set_value(node.id, "precision", "whole_sample")
+    graph.set_value(node.id, "whiten", "off")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].choice("alignment") == "correlation"
-    assert loaded.nodes[align.id].choice("precision") == "whole_sample" and not loaded.nodes[align.id].is_on("whiten")
+    assert loaded.nodes[node.id].choice("alignment") == "correlation"
+    assert loaded.nodes[node.id].choice("precision") == "whole_sample" and not loaded.nodes[node.id].is_on("whiten")
+    graph.set_value(node.id, "alignment", "aligned")
+    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
+    assert loaded.nodes[node.id].choice("alignment") == "aligned"
 
 
-def test_subtract_align_first_round_trips_and_checked_is_not_saved():
+def test_match_level_round_trips_and_checked_is_not_saved():
     graph = Graph()
-    subtract = graph.add_node("subtract", 0, 0)
-    graph.set_value(subtract.id, "align", "")
+    node = graph.add_node("match_stems", 0, 0)
+    graph.set_value(node.id, "match", "")
     assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
-    graph.set_value(subtract.id, "align", "off")
+    graph.set_value(node.id, "match", "off")
     loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[subtract.id].values == {"align": "off"}
-
-
-def test_subtract_match_level_round_trips_and_checked_is_not_saved():
-    graph = Graph()
-    subtract = graph.add_node("subtract", 0, 0)
-    graph.set_value(subtract.id, "match", "")
-    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
-    graph.set_value(subtract.id, "match", "off")
-    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[subtract.id].values == {"match": "off"} and not loaded.nodes[subtract.id].is_on("match")
-
-
-def test_align_match_level_round_trips_and_unchecked_is_not_saved():
-    graph = Graph()
-    align = graph.add_node("align", 0, 0)
-    graph.set_value(align.id, "match_level", "")
-    assert json.loads(dumps(graph, ViewState(), "."))["nodes"][0]["values"] == {}
-    graph.set_value(align.id, "match_level", "on")
-    loaded, _ = loads(dumps(graph, ViewState(), "."), ".")
-    assert loaded.nodes[align.id].values == {"match_level": "on"} and loaded.nodes[align.id].is_on("match_level")
+    assert loaded.nodes[node.id].values == {"match": "off"} and not loaded.nodes[node.id].is_on("match")
 
 
 def test_rejects_unknown_alignment():
-    node = {"id": 1, "type": "align", "x": 0, "y": 0, "values": {"alignment": "fancy"}}
+    node = {"id": 1, "type": "match_stems", "x": 0, "y": 0, "values": {"alignment": "fancy"}}
     with pytest.raises(ProjectError):
         loads(project_text(nodes=[node]), ".")
 

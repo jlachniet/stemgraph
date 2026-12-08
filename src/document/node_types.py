@@ -20,9 +20,6 @@ class NodeType:
     growing: bool = False
     # The label of the output each connected growing input gets, on the input's row, after the fixed `outputs`.
     per_input_output: str | None = None
-    # Whether the empty growing input has its per-input output too, so the node always has an output. A wire from it
-    # stays on that output when the input is connected.
-    empty_input_output: bool = False
     # Outputs that depend on the node's settings (an MVSEP result's stems), kept on each node (Node.outputs);
     # `outputs` is then empty.
     dynamic_outputs: bool = False
@@ -53,11 +50,6 @@ class NodeType:
 NODE_TYPES = {
     "input": NodeType(node_text.NODE_INPUT, node_text.NODE_INPUT_TIP, (), (node_text.PORT_AUDIO,),
                       fields=("name", "file")),
-    "align": NodeType(
-        node_text.NODE_ALIGN, node_text.NODE_ALIGN_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO), (),
-        fields=("alignment", "precision", "drift", "whiten", "polarity", "match_level"), growing=True,
-        per_input_output=node_text.PORT_AUDIO, empty_input_output=True, width=9,
-    ),
     "split_mid_side": NodeType(
         node_text.NODE_SPLIT_CENTER_SIDE, node_text.NODE_SPLIT_CENTER_SIDE_TIP, (node_text.PORT_AUDIO,),
         (node_text.PORT_CENTER, node_text.PORT_SIDE), fields=("algorithm",),
@@ -70,10 +62,10 @@ NODE_TYPES = {
                        (node_text.PORT_AUDIO,), fields=("channels",)),
     "mix": NodeType(node_text.NODE_MIX, node_text.NODE_MIX_TIP, (node_text.PORT_AUDIO,), (node_text.PORT_AUDIO,),
                     growing=True),
-    "subtract": NodeType(
-        node_text.NODE_SUBTRACT, node_text.NODE_SUBTRACT_TIP, (node_text.PORT_AUDIO, node_text.PORT_MINUS),
-        (node_text.PORT_AUDIO,), fields=("align", "alignment", "precision", "drift", "whiten", "match"), growing=True,
-        per_input_output=node_text.PORT_SUBTRACTED, width=9,
+    "match_stems": NodeType(
+        node_text.NODE_MATCH_STEMS, node_text.NODE_MATCH_STEMS_TIP, (node_text.PORT_MIX, node_text.PORT_STEM),
+        (node_text.PORT_RESIDUAL,), fields=("alignment", "precision", "drift", "whiten", "polarity", "match"),
+        growing=True, per_input_output=node_text.PORT_STEM, width=9,
     ),
     "level_match": NodeType(
         node_text.NODE_MATCH, node_text.NODE_MATCH_TIP, (node_text.PORT_REFERENCE, node_text.PORT_AUDIO),

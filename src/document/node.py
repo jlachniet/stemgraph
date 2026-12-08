@@ -45,7 +45,7 @@ class Node:
 
     def is_on(self, name: str) -> bool:
         """Whether a checkbox field is in effect checked."""
-        return is_checked(name, self._in_effect(name))
+        return is_checked(self._in_effect(name))
 
     def _in_effect(self, name: str) -> str:
         """A field's value, or its default ("") while the node hides it."""
@@ -58,14 +58,13 @@ class Node:
         hidden = set()
         for name in self.type.fields:
             value = "" if name in hidden else self.values.get(name, "")
-            if name in TOGGLES and not is_checked(name, value):
+            if name in TOGGLES and not is_checked(value):
                 hidden.update(TOGGLES[name])
             elif name in AUTO_HIDES and value == AUTO:
                 hidden.update(AUTO_HIDES[name])
             if name in SHOWN_ON:
-                for choice, fields in SHOWN_ON[name].items():
-                    if value != choice:
-                        hidden.update(fields)
+                listed = {field for fields in SHOWN_ON[name].values() for field in fields}
+                hidden.update(listed - set(SHOWN_ON[name].get(value, ())))
         return tuple(f for f in self.type.fields if f not in hidden and f not in HIDDEN_FIELDS)
 
     @property

@@ -141,8 +141,8 @@ def test_a_result_key_is_worked_out_as_by_the_released_version(tmp_path, models)
 
 
 def test_an_old_match_levels_result_key_is_kept(tmp_path, models):
-    """0.1.0's Match Levels load as Subtracts that don't align (see saved_graph.replace_old_match_levels): what
-    they send keeps the key 0.1.0 saved its result under."""
+    """0.1.0's Match Levels load as Match Stems to Mix nodes that take the stem as already aligned (see
+    old_nodes.py): what they send keeps the key 0.1.0 saved its result under."""
     paths = []
     for name, scale in (("song", 0.5), ("stem", 0.25)):
         path = str(tmp_path / f"{name}.wav")
@@ -150,8 +150,8 @@ def test_an_old_match_levels_result_key_is_kept(tmp_path, models):
         paths.append(path)
     g = Graph()
     song, stem = add_input(g, paths[0], "Song"), add_input(g, paths[1], "Stem")
-    subtract = g.add_node("subtract", 100, 0).id
-    g.set_value(subtract, "align", "off")
+    subtract = g.add_node("match_stems", 100, 0).id
+    g.set_value(subtract, "alignment", "aligned")
     g.connect(song, 0, subtract, 0)
     g.connect(stem, 0, subtract, 1)
     mvsep_node = add_mvsep(g, models, None)

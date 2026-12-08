@@ -27,8 +27,8 @@ MAX_FILE_NAME = 255  # characters, including the extension
 
 def _needed(graph: Graph, outputs: list[Node]) -> tuple[set[int], set[tuple[int, int]]]:
     """What reaches the given Outputs: the ids of the nodes (the Outputs included), and the node outputs, as (node id,
-    output). Only the inputs a node's output depends on are followed (see _output_inputs): one row of an Align
-    doesn't need what feeds its other rows."""
+    output). Only the inputs a node's output depends on are followed (see _output_inputs): one stem of a Match
+    Stems to Mix doesn't need what feeds its other stems."""
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
     nodes = {n.id for n in outputs}
     ports: set[tuple[int, int]] = set()
@@ -66,7 +66,7 @@ def make_plan(graph: Graph, catalog=None, cache: ResultStore | None = None, has_
     names = output_names(graph)  # of every Output, so that a default name doesn't depend on which are built
     needed, needed_ports = _needed(graph, outputs)
     feeds = {(c.dst, c.dst_input): (c.src, c.src_output) for c in graph.connections}
-    problems = _connection_problems(graph, needed, needed_ports, feeds, names)
+    problems = _connection_problems(graph, needed, feeds, names)
     file_info = _read_inputs(graph, needed, problems)
     mvsep_nodes, paid = check_mvsep_nodes(graph, needed, needed_ports, feeds, file_info, catalog, cache, has_key,
                                        problems)
@@ -82,9 +82,8 @@ def make_plan(graph: Graph, catalog=None, cache: ResultStore | None = None, has_
     return plan
 
 
-def _connection_problems(graph: Graph, needed: set[int], needed_ports: set[tuple[int, int]], feeds: dict,
-                         names: dict[int, str]) -> list[str]:
-    """The needed nodes' inputs that are left unconnected, and those of the needed node outputs (see _needed)."""
+def _connection_problems(graph: Graph, needed: set[int], feeds: dict, names: dict[int, str]) -> list[str]:
+    """The needed nodes' inputs that are left unconnected."""
     problems = []
     for node in sorted((graph.nodes[i] for i in needed), key=lambda n: n.id):
         for index in range(node.type.fixed_inputs):
@@ -103,15 +102,6 @@ def _connection_problems(graph: Graph, needed: set[int], needed_ports: set[tuple
                                                                         port=node.type.inputs[-1]))
             else:
                 problems.append(build_text.NODE_NOTHING_CONNECTED.format(node=node.type.title))
-    for node_id, output in sorted(needed_ports):
-        own = graph.output_input(node_id, output)
-        if own is None or (node_id, own) in feeds:
-            continue
-        # The output beside an empty input (see NodeType.empty_input_output).
-        node = graph.nodes[node_id]
-        problem = build_text.NODE_INPUT_NOT_CONNECTED.format(node=node.type.title, port=node.type.inputs[-1])
-        if problem not in problems:
-            problems.append(problem)
     return problems
 
 

@@ -81,8 +81,8 @@ class PortItem(QGraphicsEllipseItem):
         self.setPos(self.node_item.width if self.is_output else 0, GRID * (self.node_item.first_port_row + row + 0.5))
 
     def set_open(self, open: bool) -> None:
-        """Draw the port as a filled dot, or, for the empty input a growing node keeps for adding more and the output
-        beside it (see NodeType.empty_input_output), a ring. Output ports can be picked (selected) unless open."""
+        """Draw the port as a filled dot, or, for the empty input a growing node keeps for adding more, a ring.
+        Output ports can be picked (selected)."""
         self.is_open = open
         self.setFlag(QGraphicsItem.ItemIsSelectable, self.is_output and not open)
         if open:

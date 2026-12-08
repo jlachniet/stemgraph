@@ -7,9 +7,19 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QApplication, QFileDialog, QGraphicsProxyWidget, QPushButton, QWidget
 
-from canvas.node.fields import CAPTION_GAP, CheckField, TextField, choice_field
+from canvas.node.fields import CAPTION_GAP, CheckField, TextField, auto_label, choice_field
 from canvas.node.sliders import LevelField, PanField, SliderField
-from document.field_values import CHOICES, DEFAULT_NOT_FIRST, LEVELS, PANS, TOGGLES, checkbox_value, is_checked
+from document.field_values import (
+    ALIGNED,
+    AUTO_CHOICE,
+    CHOICES,
+    DEFAULT_NOT_FIRST,
+    LEVELS,
+    PANS,
+    TOGGLES,
+    checkbox_value,
+    is_checked,
+)
 from document.graph import GRID
 from document.node_types import NODE_TYPES
 from preferences import LAST_AUDIO_DIR_KEY, app_settings
@@ -18,10 +28,8 @@ from theme import FIELD_STYLE
 from ui.audio_files import AUDIO_FILTER
 
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
-    "align": (node_text.ALIGN_FIRST, node_text.ALIGN_FIRST_TIP),
     "whiten": (node_text.WHITEN, node_text.WHITEN_TIP),
     "match": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
-    "match_level": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
     "eq": (node_text.MATCH_EQ, node_text.MATCH_EQ_TIP),
     "dynamics": (node_text.MATCH_DYNAMICS, node_text.MATCH_DYNAMICS_TIP),
 }
@@ -98,12 +106,21 @@ class FieldWidgets:
         )
         return field
 
+    def show_auto_alignment(self, already: bool) -> None:
+        """Name what a Match Stems to Mix node's Auto alignment stands for: Already aligned if every stem is known to
+        be aligned with the mix, otherwise the alignment it uses on those that aren't."""
+        proxy = self.field_items.get("alignment")
+        if proxy is not None:
+            labels = {choice: label for choice, label, _ in CHOICES["alignment"]}
+            proxy.widget().show_auto_choice(auto_label("alignment", labels, ALIGNED if already else
+                                                       AUTO_CHOICE["alignment"]))
+
     def _check_field(self, name: str) -> QWidget:
         label, tip = TOGGLE_LABELS[name]
         field = CheckField(label)
         field.setToolTip(tip)
-        field.setChecked(is_checked(name, self.node.values.get(name, "")))  # as stored, even while hidden
-        field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, checkbox_value(name, checked)))
+        field.setChecked(is_checked(self.node.values.get(name, "")))  # as stored, even while hidden
+        field.toggled.connect(lambda checked: self.scene().set_value(self.node.id, name, checkbox_value(checked)))
         return field
 
     def _slider_field(self, field: SliderField) -> QWidget:

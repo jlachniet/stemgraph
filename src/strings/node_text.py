@@ -5,8 +5,7 @@ NODE_OUTPUT = "Output"
 NODE_SPLIT_CENTER_SIDE = "Split Center/Side"
 NODE_INVERT = "Invert"
 NODE_MIX = "Mix"
-NODE_ALIGN = "Align"
-NODE_SUBTRACT = "Subtract"
+NODE_MATCH_STEMS = "Match Stems to Mix"
 NODE_MVSEP = "MVSEP"
 NODE_GAIN = "Gain"
 NODE_PAN = "Pan"
@@ -21,8 +20,7 @@ NODE_OUTPUT_TIP = "Writes audio to a file"
 NODE_SPLIT_CENTER_SIDE_TIP = "Splits audio into center and side"
 NODE_INVERT_TIP = "Flips the polarity of the audio"
 NODE_MIX_TIP = "Adds audio inputs together"
-NODE_ALIGN_TIP = "Aligns audio inputs to a reference"
-NODE_SUBTRACT_TIP = "Removes an audio input from another audio input"
+NODE_MATCH_STEMS_TIP = "Aligns stems to the mix they come from, and outputs what's left"
 NODE_MVSEP_TIP = "Processes an audio input with MVSEP"
 NODE_GAIN_TIP = "Changes the volume of an audio input"
 NODE_PAN_TIP = "Moves the audio toward the left or right"
@@ -33,10 +31,11 @@ NODE_MASTERING_MATCH_TIP = "Matches the EQ and dynamics of an input to a referen
 NODE_MAP_CHANNELS_TIP = "Maps audio channels"
 PORT_AUDIO = "audio"
 PORT_REFERENCE = "reference"
-PORT_MINUS = "minus"
-# A Subtract's output beside each minus: what it took away for that minus (all of them added to the first output, the
-# audio, give back the audio input)
-PORT_SUBTRACTED = "subtracted"
+# A Match Stems to Mix node's ports: the mix and its stems in, the residual (what the matched stems leave of the mix)
+# and each matched stem out. All the stems out added to the residual give back the mix.
+PORT_MIX = "mix"
+PORT_STEM = "stem"
+PORT_RESIDUAL = "residual"
 PORT_CENTER = "center"
 PORT_SIDE = "side"
 NAME_CAPTION = "Name:"
@@ -71,7 +70,11 @@ CHANNELS_MONO = "Mono"
 TAKES_LEFT_TIP = "Takes the input's left channel"
 TAKES_RIGHT_TIP = "Takes the input's right channel"
 TAKES_MONO_TIP = "Takes the average of the input's two channels"
-# How an Align or Subtract lines the audio up: by a lag, or with drift correction, also a change of speed
+# How a Match Stems to Mix node lines each stem up with the mix: not at all, by a lag, or with drift correction, also
+# a change of speed. Auto aligns only the stems not already known to be aligned with the mix.
+ALIGNMENT_ALIGNED = "Already aligned"
+ALIGNMENT_ALIGNED_TIP = "Uses the stems as they are"
+ALIGNMENT_AUTO_TIP = "Aligns stems that aren't already aligned, with the recommended settings"
 ALIGNMENT_CORRELATION = "Correlation"
 ALIGNMENT_DRIFT = "Drift correction"
 ALIGNMENT_CORRELATION_TIP = "Finds the best lag"
@@ -86,16 +89,14 @@ DRIFT_FAST = "Fast"
 DRIFT_EXHAUSTIVE = "Exhaustive"
 DRIFT_FAST_TIP = "Fast lag and speed search"
 DRIFT_EXHAUSTIVE_TIP = "Exhaustively checks for the best lag and speed, may take several minutes"
-WHITEN = "Whiten"  # an Align's or Subtract's checkbox: GCC-PHAT rather than plain correlation
+WHITEN = "Whiten"  # a Match Stems to Mix node's checkbox: GCC-PHAT rather than plain correlation
 WHITEN_TIP = "Weighs every frequency equally, which handles mixing differences better"
 POLARITY_CAPTION = "Polarity:"
 POLARITY_MATCH = "Match"
 POLARITY_PRESERVE = "Preserve"
 POLARITY_MATCH_TIP = "Matches the polarity of the reference"
 POLARITY_PRESERVE_TIP = "Preserves the polarity"
-ALIGN_FIRST = "Align first"  # a Subtract's checkbox
-ALIGN_FIRST_TIP = "Whether to align the audio first"
-MATCH_LEVEL = "Match level"  # a Subtract's and an Align's checkbox
+MATCH_LEVEL = "Match level"  # a Match Stems to Mix node's checkbox
 MATCH_LEVEL_TIP = "Matches the volume"
 MATCH_EQ = "Match EQ"  # a Match Mastering's checkboxes
 MATCH_EQ_TIP = "Matches the EQ curve"
@@ -129,6 +130,6 @@ MVSEP_MODELS_LOADING = "Loading MVSEP models…"
 MVSEP_MODELS_UNAVAILABLE = "Failed to load MVSEP's models."
 MODEL_REMOVED = "{name} (no longer offered)"
 MODEL_REMOVED_TIP = "MVSEP no longer offers this model"
-ADD_INPUT = "Add input"  # the empty input below the connected ones of a growing input (a Mix's, an Align's audio)
+ADD_INPUT = "Add input"  # the empty input below the connected ones of a growing input (a Mix's, a Match Stems')
 CHOOSE_FILE = "Choose file…"
 EMPTY_HINT = "Drop audio files here, or right-click and choose Add Inputs…"  # on an empty canvas
