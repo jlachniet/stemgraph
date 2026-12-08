@@ -9,22 +9,21 @@ from alignment.lag import search
 from building.actions.log_numbers import signed_db
 from building.plan import INFO, WARNING, BuildError, Context
 from document.field_values import EXHAUSTIVE
-from dsp import audio
+from dsp.matching_gain import matching_gain
 from strings import progress_text
 
 
 def match(source: tuple, reference: tuple, key: tuple, name: str, reference_name: str):
-    """Scale source by the gain that best matches it to reference, keeping its polarity (see audio.matching_gain)."""
+    """Scale source by the gain that matches it to reference, keeping its polarity (see dsp.matching_gain)."""
     def action(ctx: Context) -> list:
         x = ctx.store[source]
-        g, sign = audio.matching_gain(x, ctx.store[reference])
-        if sign == 0:
-            ctx.store[key] = x
-            return [(WARNING, progress_text.LOG_MATCH_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
         try:
-            ctx.store[key] = x * g
+            g, sign = matching_gain(x, ctx.store[reference], ctx.rate, ctx.cancelled)
+            ctx.store[key] = x * g if sign else x
         except MemoryError:
             raise BuildError(progress_text.NO_MEMORY_MATCH.format(source=name)) from None
+        if sign == 0:
+            return [(WARNING, progress_text.LOG_MATCH_NOTHING_IN_COMMON.format(source=name, reference=reference_name))]
         gain = signed_db(20 * math.log10(g), 2)
         lines = [(INFO, progress_text.LOG_MATCH.format(source=name, gain=gain, reference=reference_name))]
         if sign < 0:

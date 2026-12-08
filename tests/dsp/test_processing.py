@@ -36,37 +36,6 @@ def test_gain_scales_by_decibels():
     assert np.array_equal(x, original)  # the input is left alone
 
 
-def test_matching_gain_is_the_least_squares_gain_with_polarity_left_alone():
-    rng = np.random.default_rng(13)
-    reference, other = rng.uniform(-1, 1, (1000, 2)), rng.uniform(-1, 1, (1000, 2))
-    assert audio.matching_gain(reference / 2, reference) == pytest.approx((2.0, 1))
-    assert audio.matching_gain(-reference / 2, reference) == pytest.approx((2.0, -1))  # the gain as if matched
-    x = reference / 2 + other / 10
-    g, sign = audio.matching_gain(x, reference)
-
-    def residual(gain):
-        return np.sum((reference - gain * x) ** 2)
-
-    assert sign == 1 and residual(g) < residual(g * 1.001) and residual(g) < residual(g * 0.999)
-    # One gain for both channels: the left at half, the right as it is, meet in between.
-    g, _ = audio.matching_gain(reference * [0.5, 1.0], reference)
-    assert 1 < g < 2
-
-
-def test_matching_gain_pads_the_shorter_input_with_silence():
-    reference = np.random.default_rng(14).uniform(-1, 1, (1000, 2))
-    x = np.vstack((reference[:600] / 2, reference[:400]))  # past the reference's end, x's energy still counts
-    expected = np.vdot(reference[:600], x[:600]) / np.vdot(x, x)
-    assert audio.matching_gain(x[:600], reference) == pytest.approx((2.0, 1))
-    assert audio.matching_gain(x, reference[:600]) == pytest.approx((expected, 1))
-
-
-def test_matching_gain_of_silence_is_zero():
-    x = np.random.default_rng(15).uniform(-1, 1, (1000, 2))
-    assert audio.matching_gain(np.zeros((1000, 2)), x) == (0.0, 0)
-    assert audio.matching_gain(x, np.zeros((1000, 2))) == (0.0, 0)
-
-
 def test_pan_turns_down_the_other_channel():
     x = np.random.default_rng(12).uniform(-1, 1, (1000, 2))
     original = x.copy()
