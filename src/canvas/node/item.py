@@ -38,7 +38,7 @@ FIELD_CAPTIONS = {
     "right": node_text.RIGHT_CAPTION,
     "gain": node_text.GAIN_CAPTION,
     "pan": node_text.PAN_CAPTION,
-    "alignment": node_text.ALGORITHM_CAPTION,
+    "alignment": node_text.ALIGNMENT_CAPTION,
     "precision": node_text.PRECISION_CAPTION,
     "drift": node_text.DRIFT_CAPTION,
     "polarity": node_text.POLARITY_CAPTION,
