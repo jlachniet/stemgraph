@@ -147,7 +147,7 @@ def test_suboptions_are_the_fields_another_shows_or_hides():
         fields = NODE_TYPES[key].fields
         return [name for name in fields if is_suboption(fields, name)]
 
-    assert suboptions("match_stems") == ["precision", "drift", "whiten", "polarity"]  # not Match level
+    assert suboptions("match_stems") == ["precision", "drift", "whiten", "cuts", "polarity"]  # not Match level
     assert suboptions("gain") == []
 
 

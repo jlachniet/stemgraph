@@ -67,10 +67,10 @@ def test_clock_drift_is_rendered_by_soxr_unless_resampling_is_exact(tmp_path, mo
     stem = noise(tmp_path / "stem.wav", 3, frames=20000)
     mix = drifted_copy(tmp_path / "mix.wav", stem, 1 + 2.5e-4, 300.0)
     calls = []
-    for name in ("warp", "warp_soxr"):
-        real = getattr(drift, name)
-        monkeypatch.setattr(drift, name, lambda *args, name=name, real=real: calls.append(name) or real(*args))
-    for resampling, used in [("", "warp_soxr"), ("low", "warp_soxr"), ("exact", "warp")]:
+    real = drift.warps
+    monkeypatch.setattr(drift, "warps", lambda x, speed, lags, quality, cancelled=None: calls.append(quality) or
+                        real(x, speed, lags, quality, cancelled))
+    for resampling, used in [("", "VHQ"), ("low", "MQ"), ("exact", None)]:
         calls.clear()
         out = tmp_path / f"out-{resampling}"
         out.mkdir()

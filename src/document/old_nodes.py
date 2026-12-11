@@ -7,6 +7,9 @@ data hold them. Nothing is checked here: what isn't valid stays as it is, for th
 
 from document.field_values import ALIGNED, AUTO, AUTO_HIDES, DRIFT, OFF
 
+# 0.1.0 didn't look for cuts, so its Aligns and Subtracts are read with Find cuts unchecked: the same audio, and the
+# same recipes (see building/stem_recipes.py), so that MVSEP results made from them are still found.
+
 # 0.1.0's Auto alignment always aligned. Today's Auto skips a stem known to be aligned, which changes the audio, so
 # an old Auto is read as the choice it stood for: the same audio, and the same recipe, so that MVSEP results made
 # from it are still found (see building/stem_recipes.py).
@@ -55,6 +58,7 @@ def _from_subtract(entry: dict) -> dict:
             values["alignment"] = ALIGNED
         else:
             _resolve_auto(values)
+            values["cuts"] = OFF
     return dict(entry, type="match_stems", values=values)
 
 
@@ -77,6 +81,7 @@ def _from_align(entry: dict) -> dict:
     values = _values(entry)
     if isinstance(values, dict):
         _resolve_auto(values)
+        values["cuts"] = OFF
         values["match"] = "" if values.pop("match_level", "") == "on" else OFF
     return dict(entry, type="match_stems", values=values)
 

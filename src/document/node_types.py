@@ -64,7 +64,8 @@ NODE_TYPES = {
                     growing=True),
     "match_stems": NodeType(
         node_text.NODE_MATCH_STEMS, node_text.NODE_MATCH_STEMS_TIP, (node_text.PORT_MIX, node_text.PORT_STEM),
-        (node_text.PORT_RESIDUAL,), fields=("alignment", "precision", "drift", "whiten", "polarity", "match"),
+        (node_text.PORT_RESIDUAL,),
+        fields=("alignment", "precision", "drift", "whiten", "cuts", "polarity", "match"),
         growing=True, per_input_output=node_text.PORT_STEM, width=9,
     ),
     "level_match": NodeType(

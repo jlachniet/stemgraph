@@ -94,13 +94,14 @@ DEFAULT_NOT_FIRST = {name for name, choices in CHOICES.items() if choices[0][0] 
 
 # Dropdowns whose Auto also stands for the default settings: the fields each hides while on Auto, and resets to
 # their defaults when Auto is chosen, so that choosing a named choice shows the settings Auto was using.
-AUTO_HIDES = {"alignment": ("precision", "drift", "whiten", "polarity"), "phase": ("resolution", "max_boost")}
+AUTO_HIDES = {"alignment": ("precision", "drift", "whiten", "cuts", "polarity"), "phase": ("resolution", "max_boost")}
 
 # Dropdowns that show some fields below them only while on certain choices: by choice, the fields it shows; a field
 # listed under any of them is hidden on the others. A change of speed interpolates every sample, so with drift
 # correction the lag is always found to a fraction of a sample. Already aligned searches for nothing, so it neither
-# whitens nor flips the polarity.
-SHOWN_ON = {"alignment": {CORRELATION: ("precision", "whiten", "polarity"), DRIFT: ("drift", "whiten", "polarity")}}
+# whitens, looks for cuts nor flips the polarity.
+SHOWN_ON = {"alignment": {CORRELATION: ("precision", "whiten", "cuts", "polarity"),
+                          DRIFT: ("drift", "whiten", "cuts", "polarity")}}
 
 # What a Match EQ's choices stand for: each resolution's smoothing width in octaves (None: none), and each max boost
 # in dB (None: no limit).
@@ -138,8 +139,9 @@ SOXR_QUALITY = {"low": "MQ", "medium": "HQ", HIGH: "VHQ"}
 # as "", so that a node left on it saves the same as one never touched; unchecked is OFF.
 OFF = "off"
 # Whiten is GCC-PHAT, the correlation with the phase transform weighting; unchecked, the plain correlation. "match" is
-# a Match Stems to Mix node's Match level. "eq" and "dynamics" are a Match Mastering's two parts.
-TOGGLES = {"whiten": (), "match": (), "eq": ("phase", "resolution", "max_boost"), "dynamics": ()}
+# a Match Stems to Mix node's Match level, and "cuts" its Find cuts (see alignment/cuts). "eq" and "dynamics" are a
+# Match Mastering's two parts.
+TOGGLES = {"whiten": (), "cuts": (), "match": (), "eq": ("phase", "resolution", "max_boost"), "dynamics": ()}
 # Fields kept on a node but never shown in it, each a checkbox value like TOGGLES ("" checked, OFF unchecked). An
 # Output's "build" is whether a build writes it, chosen in the Build dialog.
 HIDDEN_FIELDS = {"build"}

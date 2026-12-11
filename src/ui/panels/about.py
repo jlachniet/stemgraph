@@ -61,10 +61,12 @@ THIRD_PARTY_URLS = {
     "donohue_hannemann_dietz": "https://doi.org/10.1016/j.sigpro.2007.01.013",
     "fischler_bolles": "https://doi.org/10.1145/358669.358692",
     "itu_bs1770": "https://www.itu.int/rec/R-REC-BS.1770",
+    "jackson": "https://arxiv.org/abs/math/0309285",
     "jin_wong_luo": "https://doi.org/10.1109/78.376843",
     "knapp_carter": "https://doi.org/10.1109/TASSP.1976.1162830",
     "paulus_torcoli": "https://arxiv.org/abs/2206.02125",
     "schmalenstroeer": "https://doi.org/10.1109/MMSP.2017.8122278",
+    "schwarz": "https://doi.org/10.1214/aos/1176344136",
     "wang_doclo": "https://doi.org/10.1109/TASLP.2016.2517326",
     "welch": "https://doi.org/10.1109/TAU.1967.1161901",
 }

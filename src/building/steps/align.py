@@ -109,15 +109,16 @@ class AlignSteps:
         match = node.choice("polarity") != PRESERVE
         mode = node.choice("drift") if alignment == DRIFT else None
         subsample = node.choice("precision") != WHOLE_SAMPLE  # (Precision is hidden with drift correction)
+        cuts = node.is_on("cuts")
         found = alignment_key(self.recipes, self.feeds[(node.id, index)], self.feeds[(node.id, 0)], phat, subsample,
-                              mode)
+                              mode, cuts)
         # Steps that can take over a minute on a song of a few minutes: the exhaustive drift search, and GCC-PHAT's
         # sub-sample search over the whole file. Applying an alignment found before is quick.
         slow = mode == EXHAUSTIVE or (mode is None and phat and subsample)
         known = found is not None and self.alignments is not None and self.alignments.get(found) is not None
         notes = ((WARNING, progress_text.LOG_SLOW),) if slow and not known else ()
         action = align.align(source, reference, key, name, reference_name, phat, subsample, match, mode,
-                                     self.quality, found)
+                             self.quality, found, cuts)
         self.steps.append(Step(progress_text.STEP_ALIGN.format(source=name, reference=reference_name), action,
                                uses=(source, reference), notes=notes, makes=(key,)))
 

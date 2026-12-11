@@ -85,27 +85,29 @@ def test_match_stems_has_mix_and_stem_inputs_and_its_choices():
     assert node.choice("drift") == ""  # Drift mode: Fast
     assert node.choice("precision") == ""  # Sub-sample
     assert node.is_on("whiten")  # GCC-PHAT
+    assert node.is_on("cuts")  # Find cuts
     assert node.choice("polarity") == ""  # Match: a plain choice, not Auto
     assert node.is_on("match")
     assert node.shown_fields() == ("alignment", "match")  # Auto stands for the default settings too
     graph.set_value(node.id, "alignment", "correlation")  # shows the Precision
-    assert node.shown_fields() == ("alignment", "precision", "whiten", "polarity", "match")
+    assert node.shown_fields() == ("alignment", "precision", "whiten", "cuts", "polarity", "match")
     graph.set_value(node.id, "precision", "whole_sample")
     assert node.choice("precision") == "whole_sample"
     graph.set_value(node.id, "alignment", "drift")  # shows the Drift mode instead
-    assert node.shown_fields() == ("alignment", "drift", "whiten", "polarity", "match")
+    assert node.shown_fields() == ("alignment", "drift", "whiten", "cuts", "polarity", "match")
     assert node.choice("precision") == ""  # hidden, so Sub-sample: a change of speed interpolates every sample
     graph.set_value(node.id, "drift", "exhaustive")
     assert node.choice("drift") == "exhaustive"
     graph.set_value(node.id, "alignment", "correlation")
     assert node.choice("drift") == "" and node.choice("precision") == "whole_sample"
     for name, value in [("alignment", "exhaustive"), ("drift", "off"), ("precision", "half_sample"),
-                        ("whiten", "yes"), ("alignment", "mid_side"), ("polarity", "flip"), ("match", "yes")]:
+                        ("whiten", "yes"), ("alignment", "mid_side"), ("polarity", "flip"), ("match", "yes"),
+                        ("cuts", "no")]:
         with pytest.raises(ValueError):
             graph.set_value(node.id, name, value)
     graph.set_value(node.id, "whiten", "off")
     assert not node.is_on("whiten")
-    assert node.shown_fields() == ("alignment", "precision", "whiten", "polarity", "match")
+    assert node.shown_fields() == ("alignment", "precision", "whiten", "cuts", "polarity", "match")
     graph.set_value(node.id, "polarity", "preserve")
     assert node.choice("polarity") == "preserve"
 
@@ -131,14 +133,15 @@ def test_choosing_auto_resets_and_hides_the_alignment_settings():
     graph.set_value(node.id, "alignment", "drift")
     graph.set_value(node.id, "drift", "exhaustive")
     graph.set_value(node.id, "whiten", "off")
+    graph.set_value(node.id, "cuts", "off")
     graph.set_value(node.id, "polarity", "preserve")
     graph.set_value(node.id, "alignment", "")
     assert node.values == {"alignment": ""} and node.shown_fields() == ("alignment", "match")
     graph.set_value(node.id, "alignment", "drift")  # shows the settings Auto was using
-    assert node.shown_fields() == ("alignment", "drift", "whiten", "polarity", "match")
-    assert node.choice("drift") == "" and node.is_on("whiten")
-    node.values.update(alignment="", drift="exhaustive", whiten="off", polarity="preserve")  # hidden: not in effect
-    assert node.choice("drift") == "" and node.is_on("whiten") and node.choice("polarity") == ""
+    assert node.shown_fields() == ("alignment", "drift", "whiten", "cuts", "polarity", "match")
+    assert node.choice("drift") == "" and node.is_on("whiten") and node.is_on("cuts")
+    node.values.update(alignment="", drift="exhaustive", whiten="off", cuts="off", polarity="preserve")  # hidden
+    assert node.choice("drift") == "" and node.is_on("whiten") and node.is_on("cuts") and node.choice("polarity") == ""
     assert node.shown_fields() == ("alignment", "match")
 
 

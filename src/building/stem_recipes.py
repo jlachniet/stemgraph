@@ -23,10 +23,18 @@ def stem_recipe(graph: Graph, node: Node, output: int, sources: list):
     if stem_alignment(graph, node, index) is not None:
         values = {name: node.choice(name) for name in (*ALIGN_FIELDS, "polarity")}
         values["match_level"] = "on" if node.is_on("match") else ""
+        _add_cuts(values, node)
         return {"type": "align", "output": 0, "values": values, "sources": sources}
     if node.is_on("match"):
         return {"type": "match", "output": 0, "values": {}, "sources": sources}
     return sources[-1]
+
+
+def _add_cuts(values: dict, node: Node) -> None:
+    """Add Find cuts to an Align's or Subtract's values if it's checked. 0.1.0's never looked for cuts, so without
+    them the recipe is as it was (see document/old_nodes.py)."""
+    if node.is_on("cuts"):
+        values["cuts"] = "on"
 
 
 def _residual(graph: Graph, node: Node, sources: list) -> dict:
@@ -39,6 +47,8 @@ def _residual(graph: Graph, node: Node, sources: list) -> dict:
         if taken:  # as a Subtract that didn't align, whose Alignment was hidden: Auto, standing for drift correction
             values["alignment"] = DRIFT
         values |= {"align": OFF if taken else "", "match": node.choice("match")}
+        if not taken:
+            _add_cuts(values, node)
         return {"type": "subtract", "output": 0, "values": values, "sources": sources}
     values = {name: node.choice(name) for name in node.type.fields}
     return {"type": node.type_key, "output": 0, "values": values, "aligns": aligns, "sources": sources}

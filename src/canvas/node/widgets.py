@@ -29,6 +29,7 @@ from ui.audio_files import AUDIO_FILTER
 
 TOGGLE_LABELS = {  # checkbox fields: label, hover text
     "whiten": (node_text.WHITEN, node_text.WHITEN_TIP),
+    "cuts": (node_text.FIND_CUTS, node_text.FIND_CUTS_TIP),
     "match": (node_text.MATCH_LEVEL, node_text.MATCH_LEVEL_TIP),
     "eq": (node_text.MATCH_EQ, node_text.MATCH_EQ_TIP),
     "dynamics": (node_text.MATCH_DYNAMICS, node_text.MATCH_DYNAMICS_TIP),

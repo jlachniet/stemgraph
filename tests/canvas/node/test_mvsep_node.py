@@ -101,7 +101,7 @@ def test_suboptions_are_indented_one_cell_however_deeply_nested(view):
     add_node(view, "match_stems")
     add_node(view, "mastering_match", 0, 240)
     stems, mastering = view.scene().node_items.values()
-    assert stems.suboptions == {"precision", "drift", "whiten", "polarity"}
+    assert stems.suboptions == {"precision", "drift", "whiten", "cuts", "polarity"}
     assert mastering.suboptions == {"phase", "resolution", "max_boost"}
     assert stems.field_items["whiten"].x() == stems.field_items["match"].x() + GRID
     assert mastering.field_items["dynamics"].x() == mastering.field_items["eq"].x()

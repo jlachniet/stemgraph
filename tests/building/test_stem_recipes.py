@@ -31,9 +31,10 @@ ALIGN_DEFAULTS = {"alignment": "drift", "precision": "", "drift": "", "whiten": 
 
 
 @pytest.mark.parametrize("values, old", [
-    ({}, {"align": "", **ALIGN_DEFAULTS, "match": ""}),
+    ({"alignment": "drift", "cuts": "off"}, {"align": "", **ALIGN_DEFAULTS, "match": ""}),
+    ({}, {"align": "", **ALIGN_DEFAULTS, "match": "", "cuts": "on"}),  # 0.1.0 never looked for cuts
     ({"alignment": "aligned", "match": "off"}, {"align": "off", **ALIGN_DEFAULTS, "match": "off"}),
-    ({"alignment": "correlation", "precision": "whole_sample", "whiten": "off"},
+    ({"alignment": "correlation", "precision": "whole_sample", "whiten": "off", "cuts": "off"},
      {"align": "", "alignment": "correlation", "precision": "whole_sample", "drift": "", "whiten": "off",
       "match": ""}),
 ])
@@ -53,10 +54,13 @@ def test_a_residual_no_old_node_made_has_a_recipe_of_its_own(stems):
 
 
 @pytest.mark.parametrize("match, match_level", [("", "on"), ("off", "")])
-def test_an_aligned_stem_has_an_aligns_recipe(stems, match, match_level):
+@pytest.mark.parametrize("cuts", ["", "off"])
+def test_an_aligned_stem_has_an_aligns_recipe(stems, match, match_level, cuts):
     g, node, recipes, (song, _, drums) = stems
+    g.set_value(node, "alignment", "drift")  # Auto hides Find cuts, and stands for it checked
     g.set_value(node, "match", match)
-    values = {**ALIGN_DEFAULTS, "polarity": "", "match_level": match_level}
+    g.set_value(node, "cuts", cuts)
+    values = {**ALIGN_DEFAULTS, "polarity": "", "match_level": match_level} | ({} if cuts else {"cuts": "on"})
     assert recipes.recipe(node, 2) == {"type": "align", "output": 0, "values": values, "sources": [song, drums]}
 
 

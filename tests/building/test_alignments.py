@@ -16,7 +16,7 @@ from build_helpers import (
     run,
     tone,
 )
-from building import plan
+from building import plan, recipes
 from building.build import make_plan
 from document.graph import Graph
 from strings import progress_text
@@ -138,6 +138,18 @@ def test_a_residual_saves_each_stems_alignment(tmp_path, monkeypatch):
     cache, [(_, first), (second_lines, second)] = build_twice(tmp_path, g, monkeypatch)
     assert np.array_equal(first, second) and cache.count() == 1
     assert (plan.INFO, progress_text.LOG_ALIGN_SAVED.format(source="Stem", reference="Mix")) in second_lines
+
+
+def test_an_alignment_without_cuts_has_the_key_it_had_before_there_were_any(tmp_path, monkeypatch):
+    g, node = lag_graph(tmp_path)
+    hashed = []
+    monkeypatch.setattr(recipes, "_hash", lambda recipe: hashed.append(recipe) or "0" * 64)
+    g.set_value(node, "cuts", "off")
+    make_plan(g, alignments=AlignmentStore())
+    g.set_value(node, "cuts", "")
+    make_plan(g, alignments=AlignmentStore())
+    keys = [recipe for recipe in hashed if "search" in recipe]
+    assert len(keys) == 2 and "cuts" not in keys[0] and keys[1] == keys[0] | {"cuts": True}
 
 
 def test_a_build_without_a_cache_still_aligns(tmp_path):

@@ -22,18 +22,30 @@ MAX_ENTRIES = 20_000  # about 2 MB
 
 
 @dataclass(frozen=True)
+class Cut:
+    """Where a search with Find cuts on moved the rest of the source: from output frame `position` on, it's moved
+    `lag` frames later instead (see alignment/cuts/stitch.py)."""
+
+    position: int
+    lag: float
+
+
+@dataclass(frozen=True)
 class Alignment:
     """What an alignment search found: play the source at `speed` about its pivot (1 without drift correction),
-    then move it `lag` frames later, at the project's rate. `sign` is −1 if it's then in opposite polarity to the
-    reference, 0 if the two have nothing in common. `sure` is False if a fast drift search wasn't confident."""
+    then move it `lag` frames later, at the project's rate, up to its first cut, and by each cut's lag after it.
+    `sign` is −1 if it's then in opposite polarity to the reference, 0 if the two have nothing in common. `sure` is
+    False if a fast drift search wasn't confident. 0.1.0 saved no cuts: it never looked for them."""
 
     speed: float
     lag: float
     sign: int
     sure: bool = True
+    cuts: tuple[Cut, ...] = ()
 
     def to_json(self) -> dict:
-        return {"speed": self.speed, "lag": self.lag, "sign": self.sign, "sure": self.sure}
+        cuts = [[cut.position, cut.lag] for cut in self.cuts]
+        return {"speed": self.speed, "lag": self.lag, "sign": self.sign, "sure": self.sure, "cuts": cuts}
 
     @classmethod
     def from_json(cls, data) -> "Alignment":
@@ -45,7 +57,24 @@ class Alignment:
             raise ValueError("invalid alignment")
         if sign not in (-1, 0, 1) or isinstance(sign, bool) or not isinstance(sure, bool):
             raise ValueError("invalid alignment")
-        return cls(float(speed), float(lag), sign, sure)
+        return cls(float(speed), float(lag), sign, sure, _cuts(data.get("cuts", [])))
+
+
+def _cuts(data) -> tuple[Cut, ...]:
+    """Saved cuts, which must be in order. Raises ValueError if they aren't valid."""
+    if not isinstance(data, list):
+        raise ValueError("invalid cuts")
+    cuts = []
+    for entry in data:
+        if not isinstance(entry, list) or len(entry) != 2 or not _finite(entry[1]):
+            raise ValueError("invalid cut")
+        position = entry[0]
+        if not isinstance(position, int) or isinstance(position, bool) or position <= 0:
+            raise ValueError("invalid cut")
+        if cuts and position <= cuts[-1].position:
+            raise ValueError("cuts out of order")
+        cuts.append(Cut(position, float(entry[1])))
+    return tuple(cuts)
 
 
 def _finite(value) -> bool:

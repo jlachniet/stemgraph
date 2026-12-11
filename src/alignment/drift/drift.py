@@ -56,12 +56,34 @@ def warp_soxr(x: np.ndarray, speed: float, lag: float, quality: str,
         return shift(x, lag, cancelled)
     pivot, _, _ = drift_geometry(len(x))
     z = speed_soxr(x, speed, quality, cancelled)
-    last = pivot + (len(x) - 1 - pivot) / speed  # where x's last frame lands, before the lag
-    length = max(0, math.ceil(last + lag + 1))
-    y = shift(z, lag + (pivot - pivot / speed), cancelled)
+    return _sized(shift(z, lag + (pivot - pivot / speed), cancelled), _length(x, speed, lag))
+
+
+def warps(x: np.ndarray, speed: float, lags: list[float], quality: str | None,
+          cancelled: Callable[[], bool] | None = None) -> list[np.ndarray]:
+    """[warp(x, speed, lag) for each lag], or warp_soxr at `quality` unless it's None: exactly what they'd give,
+    but with x's speed changed only once. Raises Cancelled if `cancelled` returns True while it runs."""
+    if speed == 1:
+        return [shift(x, lag, cancelled) for lag in lags]
+    pivot, first, count = drift_geometry(len(x))
+    if quality is None:
+        w = Warper(x, pivot, first, count, max(abs(speed - 1), MAX_DRIFT), cancelled).warp(speed - 1)
+        return [shift(w, lag + first, cancelled)[:_length(x, speed, lag)] for lag in lags]
+    z = speed_soxr(x, speed, quality, cancelled)
+    return [_sized(shift(z, lag + (pivot - pivot / speed), cancelled), _length(x, speed, lag)) for lag in lags]
+
+
+def _length(x: np.ndarray, speed: float, lag: float) -> int:
+    """How long a warp's output is: up to where x's last frame lands."""
+    pivot, _, _ = drift_geometry(len(x))
+    return max(0, math.ceil(pivot + (len(x) - 1 - pivot) / speed + lag + 1))
+
+
+def _sized(y: np.ndarray, length: int) -> np.ndarray:
+    """y cut to `length` frames, or padded to it with silence."""
     if len(y) >= length:
         return y[:length]
-    return np.concatenate((y, np.zeros((length - len(y), x.shape[1]))))
+    return np.concatenate((y, np.zeros((length - len(y), y.shape[1]))))
 
 
 def speed_soxr(x: np.ndarray, speed: float, quality: str, cancelled: Callable[[], bool] | None = None) -> np.ndarray:
@@ -92,9 +114,7 @@ def _warp(x: np.ndarray, speed: float, lag: float, cancelled, found: tuple | Non
         w = w_found if w_found is not None and epsilon == drift else warper.warp(drift)
     if w is None:
         w = Warper(x, pivot, first, count, width, cancelled).warp(drift)
-    last = pivot + (len(x) - 1 - pivot) / speed  # where x's last frame lands in w, before the lag
-    length = max(0, math.ceil(last + lag + 1))
-    return shift(w, lag + first, cancelled)[:length]
+    return shift(w, lag + first, cancelled)[:_length(x, speed, lag)]
 
 
 # --- The search ---

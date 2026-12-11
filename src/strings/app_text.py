@@ -64,6 +64,9 @@ THIRD_PARTY_PAPERS = [
     "Communications of the ACM, vol. 24, no. 6, pp. 381-395, Jun. 1981, doi: 10.1145/358669.358692.",
     'Integrated loudness and K-weighting from ITU-R, "{itu_bs1770}Algorithms to measure audio programme loudness and '
     'true-peak audio level{end}," Recommendation ITU-R BS.1770-5, Nov. 2023.',
+    'Optimal partitioning of data from B. Jackson et al., "{jackson}An algorithm for optimal partitioning of data on '
+    'an interval{end}," IEEE Signal Processing Letters, vol. 12, no. 2, pp. 105-108, Feb. 2005, '
+    "doi: 10.1109/lsp.2001.838216.",
     'Estimation of time delay and Doppler stretch from Qu Jin, Kon Max Wong and Zhi-Quan Luo, "{jin_wong_luo}The '
     'estimation of time delay and Doppler stretch of wideband signals{end}," IEEE Transactions on Signal Processing, '
     "vol. 43, no. 4, pp. 904-916, Apr. 1995, doi: 10.1109/78.376843.",
@@ -77,6 +80,8 @@ THIRD_PARTY_PAPERS = [
     'R. Haeb-Umbach, "{schmalenstroeer}Multi-stage coherence drift based sampling rate synchronization for acoustic '
     'beamforming{end}," 2017 IEEE 19th International Workshop on Multimedia Signal Processing (MMSP), Luton, 2017, '
     "pp. 1-6, doi: 10.1109/MMSP.2017.8122278.",
+    'Choosing the dimension of a model from G. Schwarz, "{schwarz}Estimating the Dimension of a Model{end}," The '
+    "Annals of Statistics, vol. 6, no. 2, pp. 461-464, Mar. 1978, doi: 10.1214/aos/1176344136.",
     'Correlation maximization-based sampling rate offset estimation from L. Wang and S. Doclo, "{wang_doclo}'
     'Correlation Maximization-Based Sampling Rate Offset Estimation for Distributed Microphone Arrays{end}," IEEE/ACM '
     "Transactions on Audio, Speech, and Language Processing, vol. 24, no. 3, pp. 571-582, Mar. 2016, "

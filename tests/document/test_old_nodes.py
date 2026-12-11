@@ -96,4 +96,5 @@ def test_aligns_keep_their_settings_with_match_level_unchecked_unless_it_was_che
 
 def test_an_old_auto_alignment_drops_the_hidden_settings_it_ignored():
     graph = load_both(ALIGN, align_ends(False), {4: {"alignment": "", "whiten": "off"}})[1]
-    assert graph.nodes[4].values == {"alignment": "drift", "match": "off"} and graph.nodes[4].is_on("whiten")
+    assert graph.nodes[4].values == {"alignment": "drift", "cuts": "off", "match": "off"}
+    assert graph.nodes[4].is_on("whiten")

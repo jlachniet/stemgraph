@@ -76,8 +76,10 @@ def find_offset(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Cal
 
 
 def best_lag(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callable[[], bool] | None = None,
-             subsample: bool = True) -> tuple[float, float]:
-    """(lag, r there): find_offset's lag and the correlation there, rather than only its sign."""
+             subsample: bool = True, lags: tuple[int, int] | None = None) -> tuple[float, float]:
+    """(lag, r there): find_offset's lag and the correlation there, rather than only its sign; with `lags`, the
+    best only among the lags from lags[0] to lags[1]. The correlation is still the whole one, so the lag found is
+    the same as without, wherever that's in range."""
     frames, reference_frames = len(x), len(reference)
     full = frames + reference_frames - 1
     size = full if phat else fast_length(full)
@@ -99,11 +101,12 @@ def best_lag(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callab
     # Index D holds lag D ≥ 0 and index size + D lag D < 0; any indices in between come from padding. In lag order:
     values = np.concatenate((r[size - frames + 1:], r[:reference_frames]))
     del r
-    magnitudes = np.abs(values)
+    first = -(frames - 1)
+    inside = _inside(first, len(values), lags)
+    magnitudes = np.abs(values) * inside
     peak = magnitudes.max()
     if not peak > 0:
         return 0, 0.0
-    first = -(frames - 1)
     if not subsample:
         lag = min(first + np.flatnonzero(magnitudes == peak), key=lambda d: (abs(d), -d))
         return float(lag), float(values[lag - first])
@@ -114,19 +117,30 @@ def best_lag(x: np.ndarray, reference: np.ndarray, phat: bool, cancelled: Callab
         energies = float(np.sum(x * x)) * float(np.sum(reference * reference))
         curvature = float(slope_norms(x, cancelled) @ slope_norms(reference, cancelled))
         curve = SincCurve(values, first, curvature, energies, cancelled)
-    return _global_maximum(values, first, curve, cancelled)
+    return _global_maximum(values, first, curve, cancelled, inside)
 
 
-def _global_maximum(values: np.ndarray, first: int, curve, cancelled) -> tuple[float, float]:
-    """(lag, r there) with the largest |r| over lags first … first + len(values) − 1, given r at those whole lags
-    and `curve` for r between them (see find_offset)."""
+def _inside(first: int, count: int, lags: tuple[int, int] | None) -> np.ndarray:
+    """Whether each of the whole lags first … first + count − 1 is within `lags` (all of them if it's None)."""
+    if lags is None:
+        return np.ones(count, dtype=bool)
+    index = np.arange(count) + first
+    return (index >= lags[0]) & (index <= lags[1])
+
+
+def _global_maximum(values: np.ndarray, first: int, curve, cancelled, inside: np.ndarray) -> tuple[float, float]:
+    """(lag, r there) with the largest |r| over the lags first … first + len(values) − 1 that are `inside`, given r
+    at those whole lags and `curve` for r between them (see find_offset)."""
     tolerance = 4 * curve.error
-    magnitudes = np.abs(values)
+    magnitudes = np.abs(values) * inside
     best = float(magnitudes.max())
     found = []  # (lag, r) at the best points of the local searches
     if len(values) > 1:
         # Cell D is first + D … first + D + 1; it holds at most its largest |r| at grid points h apart, + K·h²/8.
+        # A cell with an end out of range can't hold the answer.
+        outside = ~(inside[:-1] & inside[1:])
         cell_max = np.maximum(magnitudes[:-1], magnitudes[1:])
+        cell_max[outside] = -math.inf
         best_cell = int(np.argmax(cell_max))
         level = 0
         while True:
@@ -138,6 +152,7 @@ def _global_maximum(values: np.ndarray, first: int, curve, cancelled) -> tuple[f
                 if cancelled and cancelled():
                     raise Cancelled
                 grid = np.abs(curve.grid(numerator, 1 << level))
+                grid[outside] = 0.0
                 np.maximum(cell_max, grid, out=cell_max)
                 if grid.max() > best:  # only prunes: the answer comes from a local search
                     best, best_cell = float(grid.max()), int(np.argmax(grid))

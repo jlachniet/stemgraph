@@ -166,10 +166,11 @@ ALIGNMENT_SEARCH = 1
 
 
 def alignment_key(recipes: Recipes, source: tuple[int, int], reference: tuple[int, int], phat: bool,
-                  subsample: bool, mode: str | None) -> str | None:
+                  subsample: bool, mode: str | None, cuts: bool = False) -> str | None:
     """The key an alignment of the node output `source` to `reference` is saved under (see alignment/alignments.py): the
-    sha256 of everything that decides what the search finds. `phat`, `subsample` and `mode` are as for _align. None
-    if it can't be known (an Input file can't be read)."""
+    sha256 of everything that decides what the search finds. `phat`, `subsample`, `mode` and `cuts` are as for
+    actions.align.align. None if it can't be known (an Input file can't be read). A search without cuts has the key
+    it had before there were any, so that what 0.1.0 found is still used."""
     try:
         recipe = {
             "search": ALIGNMENT_SEARCH,
@@ -180,6 +181,8 @@ def alignment_key(recipes: Recipes, source: tuple[int, int], reference: tuple[in
             "drift": mode,
             "subsample": subsample if mode is None else None,  # (drift correction has no choice of precision)
         }
+        if cuts:
+            recipe["cuts"] = True
     except Unknown:
         return None
     return _hash(recipe)
